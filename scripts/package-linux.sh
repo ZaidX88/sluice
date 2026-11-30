@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds the shareable Linux package sluice-linux-x64.tar.gz: the app only (it uses the system's .NET 10 runtime),
 # the launcher (packaging/linux/launcher, the only file that gets the capture rights) and install.sh, which installs
-# the missing dependencies, downloads sing-box and grants the capture rights. Run on Linux or WSL; needs a C compiler.
+# the missing dependencies, downloads sing-box and grants the capture rights. Run on Linux or WSL; needs a C compiler
+# and objdump (binutils).
 #
 #   scripts/package-linux.sh [--deb] <publish dir> <output dir>
 #
@@ -55,6 +56,14 @@ open(sys.argv[2], "wb").write(best[1])
 PY
 
 sed -i 's/\r$//' "$STAGE"/*.sh "$STAGE"/*.txt "$STAGE"/*.desktop
+# The C library version the launcher was built against (its highest GLIBC_ symbol version, what dpkg-shlibdeps would
+# find): install.sh refuses an older system (#242), and the .deb depends on it. Taken from this build, so it always
+# matches the compiler's system.
+GLIBC=$(objdump -T "$STAGE/app/sluice" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -n1)
+[ -n "$GLIBC" ] || { echo "no GLIBC_ version found in the launcher" >&2; exit 1; }
+sed -i "s/^GLIBC_MIN=.*/GLIBC_MIN=$GLIBC/" "$STAGE/install.sh"
+grep -qx "GLIBC_MIN=$GLIBC" "$STAGE/install.sh" || { echo "install.sh has no GLIBC_MIN= line" >&2; exit 1; }
+echo "launcher needs glibc $GLIBC or later"
 # Permissions matter: the installed launcher gets capabilities and refuses to run if anything next to it is writable
 # by group/others (files copied from a Windows drive arrive as 777).
 find "$STAGE" -type d -exec chmod 755 {} +
@@ -104,8 +113,7 @@ install -m 644 "$STAGE/sluice.desktop" "$D/usr/share/applications/sluice.desktop
 install -m 644 "$STAGE/sluice.png" "$D/usr/share/icons/hicolor/256x256/apps/sluice.png"
 install -m 644 "$REPO/packaging/linux/deb/copyright" "$REPO/THIRD-PARTY-NOTICES.md" "$D/usr/share/doc/sluice/"
 for s in preinst postinst prerm postrm; do install -m 755 "$REPO/packaging/linux/deb/$s" "$D/DEBIAN/$s"; done
-# The launcher needs the C library version it was built against (what dpkg-shlibdeps would find).
-GLIBC=$(objdump -T "$D/opt/sluice/sluice" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -n1)
+# The launcher needs the C library version it was built against ($GLIBC, read above).
 sed -e "s/@VERSION@/$DEBVER/" -e "s/@INSTALLED_SIZE@/$(du -sk --exclude=DEBIAN "$D" | cut -f1)/" \
     -e "s/@LIBC@/libc6 (>= $GLIBC)/" -e "s/@SINGBOX_VERSION@/$SB_VERSION/" \
     "$REPO/packaging/linux/deb/control" > "$D/DEBIAN/control"

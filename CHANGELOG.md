@@ -40,6 +40,9 @@ are **Unreleased** together with the coming version's section, with the install 
   profiles you already have keep their choice, and "On this PC" is still in Settings → Privacy (#167).
 
 ### Fixed
+- Linux: the tar.gz's `install.sh` stops with a clear message on a system older than glibc 2.34 (Debian 11, Ubuntu
+  20.04, RHEL 8), where Sluice can't start, before changing anything; before, it installed and Sluice then failed to
+  start. The install guide states the minimum (#242).
 - Linux: Sluice opens in your desktop's dark or light theme even when it runs with capture rights; before, it opened
   light on a dark desktop until the theme was switched once (#253, #268).
 - Linux: an app rule written with a full path, such as `/usr/bin/curl` or `/usr/bin/*`, now matches that program;

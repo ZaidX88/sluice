@@ -22,6 +22,9 @@ SINGBOX_SHA256=699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968 
 SINGBOX_ASSET="sing-box-$SINGBOX_VERSION-linux-amd64.tar.gz"
 SINGBOX_URL="https://github.com/SagerNet/sing-box/releases/download/v$SINGBOX_VERSION/$SINGBOX_ASSET"
 CAPS="cap_net_admin,cap_setgid,cap_sys_ptrace,cap_dac_read_search+ep"
+# The oldest glibc the launcher runs on: package-linux.sh writes the version it was built against here (#242). Empty in
+# the source tree, where nothing is checked.
+GLIBC_MIN=
 
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
@@ -38,6 +41,28 @@ case "$(uname -m)" in
     x86_64|amd64) ;;
     *) die "this package is for 64-bit Intel/AMD (x86_64); this computer is $(uname -m)" ;;
 esac
+
+# This system's glibc version (e.g. 2.31), or nothing when it can't be told (another C library).
+system_glibc() {
+    v=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc \([0-9][0-9.]*\).*/\1/p')
+    [ -n "$v" ] || v=$(ldd --version 2>/dev/null | head -n 1 | sed -n 's/.* \([0-9][0-9]*\.[0-9][0-9.]*\)$/\1/p')
+    echo "$v"
+}
+# Version $1 is older than $2 (numbers separated by dots).
+version_lt() {
+    awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); if (m > n) n = m
+        for (i = 1; i <= n; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+        exit 1 }'
+}
+# Before anything changes: on an older glibc the launcher can't start at all.
+if [ -n "$GLIBC_MIN" ]; then
+    have=$(system_glibc)
+    if [ -z "$have" ]; then
+        warn "couldn't tell this system's glibc version; Sluice needs glibc $GLIBC_MIN or later"
+    elif version_lt "$have" "$GLIBC_MIN"; then
+        die "Sluice needs glibc $GLIBC_MIN or later; this system has $have. Nothing was changed."
+    fi
+fi
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ -f "$HERE/app/Sluice.Desktop" ] && [ -f "$HERE/app/sluice" ] || die "app/Sluice.Desktop not found next to install.sh; run it from the unpacked Sluice folder"

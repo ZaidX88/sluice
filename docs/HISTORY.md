@@ -341,3 +341,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   refused it (its `/proc/<pid>/root` check needs matching user and group IDs). `DesktopTheme.Run` now starts the
   helper as the signed-in user (`ProcessStartInfo.UserName`: their groups, set before exec with the thread's
   `CAP_SETGID`), and as before when that can't be done.
+- glibc minimum (2026-11-30, #242): the release launcher is built on Ubuntu 24.04 and needs `GLIBC_2.34`, so Sluice
+  can't start on an older glibc (Debian 11, Ubuntu 20.04, RHEL 8), whatever the `getdents64` import does. The owner
+  decided to state the minimum for 1.0 instead of a fallback. `package-linux.sh` reads the launcher's highest `GLIBC_`
+  version (`objdump -T`, as for the `.deb`'s `libc6` dependency) and writes it into the packaged `install.sh` as
+  `GLIBC_MIN`; `install.sh` compares it with `getconf GNU_LIBC_VERSION` (else `ldd --version`) and stops before
+  changing anything on an older system. `INSTALL.md` Requirements: glibc 2.34 or later.

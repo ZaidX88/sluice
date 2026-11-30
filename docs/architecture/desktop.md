@@ -70,7 +70,10 @@ Program.cs ──▶ App (App.axaml.cs)
    `EngineHost.TunnelNotice` to `OsPlatform.Current.Notify`.
 7. Open the profile (`EngineHost.OpenStartupProfile`, asking for a master password if needed): `--profile` as it is;
    otherwise `AppSettings.LastProfilePath`, copied into the profiles folder once if it is elsewhere (#134); otherwise
-   the first profile there, or a new `Default`. If it can't be opened (its master password cancelled or wrong, an
+   the first profile there, or a new `Default`. Only a profile in the folder becomes `LastProfilePath`, so a
+   `--profile` file elsewhere isn't copied in again on the next normal launch (#249). A `--profile` file that doesn't
+   exist is logged and opens the usual profile instead, with a banner saying so (`ShowProfileArgMissing`,
+   `banner-profile-arg-missing.png`). If it can't be opened (its master password cancelled or wrong, an
    unreadable file), the app runs an empty profile without a file, which sends everything Direct and saves no edits:
    `MainViewModel.ShowProfileNotOpened` shows a banner saying so ("<name> wasn't opened; choose it from the profile
    menu"), cleared when a profile is opened (#248). `--screenshot` renders it as `banner-profile-not-opened.png`.
@@ -106,7 +109,12 @@ from other threads are marshalled with `Dispatcher.UIThread.Post`.
   remove), and without one says the passwords are only hidden; on Windows they can be tied to the Windows account
   instead. Changes apply at once and save the profile. Plain text is no longer offered: a profile saved that way loads
   as basic (`EngineHost.LoadProfile`) and is saved so from then on. There is no unsaved profile: edits autosave, and the first start creates `Default`.
-- **SOCKS5:** `StartSocks` / `RestartSocksAsync` on `127.0.0.1:<AppSettings.SocksPort>`.
+  `NewProfile` saves the new file first and switches only when that worked; otherwise the current profile keeps
+  running and `ShowProfileNotCreated` says why (#249, `banner-profile-not-created.png`).
+- **SOCKS5:** `StartSocks` on `127.0.0.1:<AppSettings.SocksPort>`; if the port can't be opened, `SocksError` says so
+  on the Settings page. `ChangeSocksPortAsync` (the Settings port field) opens the new port first, and only then
+  closes the old one and saves the setting; if it can't be opened, nothing changes and the page says why (#249,
+  `settings-socks-port.png`).
 - **Capture:** `StartInterception` checks `CaptureUnavailableReason` and `HasCaptureRights`, calls
   `OsPlatform.Current.CreateCapture(Engine)`, subscribes to `RelayUnreachable`, starts it and warms up tunnels;
   `StopInterceptionAsync`. A profile edit that changes the UDP mode restarts capture (`NeedsRestartFor`).

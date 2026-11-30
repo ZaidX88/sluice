@@ -78,7 +78,11 @@ public partial class App : Application
         // was elsewhere (#134), or the first profile there, or a new "Default".
         // If it can't be opened (e.g. its master password is cancelled), Sluice runs an empty profile without a file:
         // that sends everything Direct, so capture is not started on launch and the banner says why (#248).
-        var profileArg = Arg(args, "--profile") is { } p && File.Exists(p) ? p : null;
+        // A --profile file that doesn't exist is reported, and the usual profile is opened instead (#249).
+        var profileArgGiven = Arg(args, "--profile");
+        var profileArg = profileArgGiven is { } p && File.Exists(p) ? p : null;
+        if (profileArgGiven is not null && profileArg is null)
+            _host.Tracker.Write(Sluice.Core.Engine.LogLevel.Error, $"The profile given with --profile wasn't found: {profileArgGiven}");
         var startCapture = args.Contains("--intercept") || settings.StartInterceptionOnLaunch;
         string? asked = null;
         string? notOpened = null;
@@ -92,6 +96,7 @@ public partial class App : Application
             });
             profileOpen = true;
             if (note is not null) vm.ShowInfo(note);
+            if (profileArgGiven is not null && profileArg is null) vm.ShowProfileArgMissing(profileArgGiven);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { notOpened = ex.Message; }

@@ -40,6 +40,11 @@ are **Unreleased** together with the coming version's section, with the install 
   profiles you already have keep their choice, and "On this PC" is still in Settings → Privacy (#167).
 
 ### Fixed
+- Profiles and the SOCKS5 port no longer end up half changed (#249). A new profile that can't be saved leaves the
+  current one running, with a message. `--profile` with a file outside Sluice's profiles folder no longer adds a copy
+  ("work (2)", "work (3)"…) on later launches, and a `--profile` file that doesn't exist is reported. A SOCKS5 port
+  that is taken is no longer saved: the old port keeps working, and Settings says why, also when the port couldn't be
+  opened at start.
 - Linux: the tar.gz's `install.sh` stops with a clear message on a system older than glibc 2.34 (Debian 11, Ubuntu
   20.04, RHEL 8), where Sluice can't start, before changing anything; before, it installed and Sluice then failed to
   start. The install guide states the minimum (#242).

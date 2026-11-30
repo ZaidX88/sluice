@@ -124,6 +124,17 @@ internal static class ScreenshotMode
                     scroll.ScrollToEnd();
                     await Pump(500);
                     Save(window, Path.Combine(dir, "settings-end.png"));
+
+                    // A SOCKS5 port that is taken (#249): the old port keeps running and the page says so.
+                    using var taken = new TcpListener(IPAddress.Loopback, 0);
+                    taken.Start();
+                    settingsPage.SocksPortText = ((IPEndPoint)taken.LocalEndpoint).Port.ToString();
+                    await settingsPage.CommitSocksPortAsync();
+                    await Pump(500);
+                    scroll.ScrollToEnd();
+                    await Pump(500);
+                    Save(window, Path.Combine(dir, "settings-socks-port.png"));
+                    settingsPage.SocksPortText = settings.SocksPort.ToString();   // clears the message again
                 }
                 settingsPage.AdvancedOpen = false;
             }
@@ -140,6 +151,15 @@ internal static class ScreenshotMode
         vm.ShowProfileNotOpened("Work", null, captureHeld: true);
         await Pump(700);
         Save(window, Path.Combine(dir, "banner-profile-not-opened.png"));
+        vm.DismissBannerCommand.Execute(null);
+
+        // #249: a --profile file that doesn't exist, and a new profile that couldn't be saved.
+        vm.ShowProfileArgMissing("/home/alice/work.sluice");
+        await Pump(700);
+        Save(window, Path.Combine(dir, "banner-profile-arg-missing.png"));
+        vm.ShowProfileNotCreated("Travel 2", "Access to the path is denied.");
+        await Pump(700);
+        Save(window, Path.Combine(dir, "banner-profile-not-created.png"));
         vm.DismissBannerCommand.Execute(null);
 
         // The update notice (#198), as with a newer release out; nothing is fetched.

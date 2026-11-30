@@ -9,6 +9,7 @@ namespace Sluice.Desktop.ViewModels;
 public sealed class SettingsViewModel : PageViewModel
 {
     private string _socksPortText;
+    private string? _socksChangeError;
 
     public SettingsViewModel(EngineHost host)
         : base(host, "Settings", "settings", "These apply to Sluice on this PC, whichever profile is open.")
@@ -21,6 +22,7 @@ public sealed class SettingsViewModel : PageViewModel
             App.OpenFolder(Host.Settings.LogDirectory);
         });
         CopyVersionCommand = new RelayCommand(() => App.SetClipboardText(SluiceVersion.Text));
+        host.StateChanged += () => Raise(nameof(SocksProblem));
     }
 
     /// <summary>The build's version (#96), for bug reports; <see cref="CopyVersionCommand"/> copies it.</summary>
@@ -195,8 +197,18 @@ public sealed class SettingsViewModel : PageViewModel
     public string SocksPortText
     {
         get => _socksPortText;
-        set { Set(ref _socksPortText, value); Raise(nameof(SocksPortValid)); Raise(nameof(SocksPortError)); }
+        set
+        {
+            if (value == _socksPortText) return;
+            Set(ref _socksPortText, value);
+            Raise(nameof(SocksPortValid));
+            Raise(nameof(SocksPortError));
+            SetSocksChangeError(null);   // a new port is being typed: the last attempt's message no longer applies
+        }
     }
+
+    /// <summary>Why the port typed last couldn't be used, or why the server is off since start; null when it runs (#249).</summary>
+    public string? SocksProblem => _socksChangeError ?? Host.SocksError;
 
     public bool SocksPortValid => int.TryParse(SocksPortText, out var p) && p is > 0 and < 65536;
 
@@ -211,10 +223,16 @@ public sealed class SettingsViewModel : PageViewModel
     {
         if (!SocksPortValid) return;
         var port = int.Parse(SocksPortText);
-        if (port == Host.Settings.SocksPort) return;
-        Host.Settings.SocksPort = port;
-        Host.Settings.Save();
-        await Host.RestartSocksAsync();
+        // The port in use again: nothing to change, and an earlier failed attempt no longer matters.
+        if (port == Host.Settings.SocksPort && Host.SocksRunning) { SetSocksChangeError(null); return; }
+        // Opened first, and saved only when that works; otherwise the old port keeps running (#249).
+        SetSocksChangeError(await Host.ChangeSocksPortAsync(port));
+    }
+
+    private void SetSocksChangeError(string? error)
+    {
+        _socksChangeError = error;
+        Raise(nameof(SocksProblem));
     }
 
     public override void OnProfileChanged()

@@ -29,6 +29,9 @@ public sealed class EngineHost : IAsyncDisposable
     public bool IsDirty { get; private set; }
 
     public bool SocksRunning => _socks is not null;
+
+    /// <summary>Why the local SOCKS5 server isn't running (its port couldn't be opened at start), or null (#249).</summary>
+    public string? SocksError { get; private set; }
     public IPEndPoint? SocksEndPoint => _socks?.LocalEndPoint;
     public bool Intercepting => _interceptor is not null;
 
@@ -176,9 +179,17 @@ public sealed class EngineHost : IAsyncDisposable
         ProfilePath = path;
         IsDirty = false;
         ReloadEngine();
-        Settings.LastProfilePath = path;
+        RememberAsLast(path);
         Settings.Save();
         ProfileChanged?.Invoke();
+    }
+
+    /// <summary>Records <paramref name="path"/> as the profile to open next time, if it is in the profiles folder. A file
+    /// elsewhere (<c>--profile</c>) is used as it is but not remembered: a normal launch would copy it in again each time,
+    /// as "work (2)", "work (3)"… (#249). The caller saves the settings.</summary>
+    private void RememberAsLast(string path)
+    {
+        if (Profiles.Contains(path)) Settings.LastProfilePath = path;
     }
 
     private static bool IsSluiceProfile(string path) =>
@@ -241,7 +252,8 @@ public sealed class EngineHost : IAsyncDisposable
             LoadProfile(Profiles.PathFor(first), askMaster);
             return null;
         }
-        NewProfile("Default");
+        // Not even "Default" could be written (e.g. the folder is read-only): run it without a file, as before.
+        if (NewProfile("Default") is not null) UseProfile(Profile.CreateDefault());
         return null;
     }
 
@@ -249,14 +261,32 @@ public sealed class EngineHost : IAsyncDisposable
     /// current profile keeps running.</summary>
     public void SwitchTo(string name, MasterPasswordProvider? askMaster) => LoadProfile(Profiles.PathFor(name), askMaster);
 
-    /// <summary>A new profile with the default rules, saved in the folder as <paramref name="name"/>, and switched to.</summary>
-    public bool NewProfile(string name)
+    /// <summary>A new profile with the default rules, saved in the folder as <paramref name="name"/>, and switched to.
+    /// It is saved first: if that fails, the current profile keeps running and the pages keep showing it (#249).</summary>
+    /// <returns>Null when done; otherwise why the profile couldn't be created.</returns>
+    public string? NewProfile(string name)
     {
-        Profile = Profile.CreateDefault();
-        Settings.Network?.ApplyTo(Profile.Options);
-        ProfilePath = null;
+        var profile = Profile.CreateDefault();
+        Settings.Network?.ApplyTo(profile.Options);
+        var path = Profiles.PathFor(name);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            SluiceProfileSerializer.Save(profile, path);
+        }
+        catch (Exception ex)
+        {
+            Tracker.Write(LogLevel.Error, $"Could not create the profile {name}: {ex.Message}");
+            return ex.Message;
+        }
+        Profile = profile;
+        ProfilePath = path;
+        IsDirty = false;
         ReloadEngine();
-        return TrySave(Profiles.PathFor(name));
+        RememberAsLast(path);
+        Settings.Save();
+        ProfileChanged?.Invoke();
+        return null;
     }
 
     /// <summary>Saves the current profile as a new one called <paramref name="name"/> and carries on with the copy.</summary>
@@ -326,7 +356,7 @@ public sealed class EngineHost : IAsyncDisposable
             SluiceProfileSerializer.Save(Profile, path);
             ProfilePath = path;
             IsDirty = false;
-            Settings.LastProfilePath = path;
+            RememberAsLast(path);
             Settings.Save();
             if (notify) ProfileChanged?.Invoke();
             return true;
@@ -348,22 +378,44 @@ public sealed class EngineHost : IAsyncDisposable
             var s = new Socks5Inbound(Engine, new IPEndPoint(IPAddress.Loopback, Settings.SocksPort));
             s.Start();
             _socks = s;
+            SocksError = null;
         }
         catch (Exception ex)
         {
             Tracker.Write(LogLevel.Error, $"Local SOCKS5 server could not start on port {Settings.SocksPort}: {ex.Message}");
+            SocksError = $"The SOCKS5 server is off: port {Settings.SocksPort} couldn't be opened ({ex.Message.TrimEnd('.')}). Choose another port.";
         }
         StateChanged?.Invoke();
     }
 
-    public async Task RestartSocksAsync()
+    /// <summary>Moves the local SOCKS5 server to <paramref name="port"/>: the new port is opened first, and only then is
+    /// the old one closed and the new one saved. If it can't be opened, nothing changes (#249).</summary>
+    /// <returns>Null when done; otherwise a message for the Settings page.</returns>
+    public async Task<string?> ChangeSocksPortAsync(int port)
     {
-        if (_socks is not null)
+        Socks5Inbound next;
+        try
         {
-            await _socks.DisposeAsync();
-            _socks = null;
+            next = new Socks5Inbound(Engine, new IPEndPoint(IPAddress.Loopback, port));
+            next.Start();
         }
-        StartSocks();
+        catch (Exception ex)
+        {
+            Tracker.Write(LogLevel.Error, $"Local SOCKS5 server could not start on port {port}: {ex.Message}");
+            var why = ex.Message.TrimEnd('.');
+            return _socks is not null
+                ? $"Port {port} couldn't be opened ({why}). Sluice still listens on {_socks.LocalEndPoint.Port}."
+                : $"Port {port} couldn't be opened ({why}). Choose another port.";
+        }
+        var previous = _socks;
+        _socks = next;
+        SocksError = null;
+        Settings.SocksPort = port;
+        Settings.Save();
+        if (previous is not null) await previous.DisposeAsync();
+        Tracker.Write(LogLevel.Normal, $"Local SOCKS5 server now on port {port}");
+        StateChanged?.Invoke();
+        return null;
     }
 
     /// <summary>Applies <see cref="Profile"/> to the engine; restarts capture when the UDP mode needs another filter.</summary>

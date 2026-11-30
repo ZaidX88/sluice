@@ -319,6 +319,14 @@ public sealed class MainViewModel : ObservableObject
     /// <param name="name">The profile that wasn't opened; null when it is not known.</param>
     /// <param name="why">The error, or null when the master password was cancelled.</param>
     /// <param name="captureHeld">True when capture would have started on launch and was held back.</param>
+    /// <summary>A new profile couldn't be saved, so Sluice stayed on the current one (#249).</summary>
+    public void ShowProfileNotCreated(string name, string why) =>
+        ShowBanner($"The profile \"{name}\" could not be created: {why.TrimEnd('.')}. \"{ProfileName}\" stays open.");
+
+    /// <summary>The file given with <c>--profile</c> doesn't exist, so the usual profile was opened instead (#249).</summary>
+    public void ShowProfileArgMissing(string path) =>
+        ShowBanner($"The profile given with --profile wasn't found: {path}. Sluice opened \"{ProfileName}\" instead.");
+
     public void ShowProfileNotOpened(string? name, string? why, bool captureHeld)
     {
         var what = name is null ? "Your profile" : $"\"{name}\"";
@@ -437,7 +445,7 @@ public sealed class MainViewModel : ObservableObject
     {
         var name = Dialogs.AskName("New profile", "A new profile starts with the Localhost and Default rules. The current one stays as it is.",
             _host.Profiles.UniqueName("New profile"), "Create", n => _host.Profiles.CheckName(n));
-        if (name is not null && !_host.NewProfile(name)) ShowBanner("The profile could not be created; see the Log page.");
+        if (name is not null && _host.NewProfile(name) is { } error) ShowProfileNotCreated(name, error);
     }
 
     private void SaveAs()

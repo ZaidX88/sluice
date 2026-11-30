@@ -312,13 +312,6 @@ public sealed class MainViewModel : ObservableObject
 
     public bool BannerIsError { get; private set; } = true;
 
-    /// <summary>
-    /// The startup profile could not be opened (a cancelled or wrong master password, an unreadable file): Sluice runs
-    /// an empty profile without a file, so it says so instead of quietly sending everything Direct (#248).
-    /// </summary>
-    /// <param name="name">The profile that wasn't opened; null when it is not known.</param>
-    /// <param name="why">The error, or null when the master password was cancelled.</param>
-    /// <param name="captureHeld">True when capture would have started on launch and was held back.</param>
     /// <summary>A new profile couldn't be saved, so Sluice stayed on the current one (#249).</summary>
     public void ShowProfileNotCreated(string name, string why) =>
         ShowBanner($"The profile \"{name}\" could not be created: {why.TrimEnd('.')}. \"{ProfileName}\" stays open.");
@@ -327,6 +320,13 @@ public sealed class MainViewModel : ObservableObject
     public void ShowProfileArgMissing(string path) =>
         ShowBanner($"The profile given with --profile wasn't found: {path}. Sluice opened \"{ProfileName}\" instead.");
 
+    /// <summary>
+    /// The startup profile could not be opened (a cancelled or wrong master password, an unreadable file): Sluice runs
+    /// an empty profile without a file, so it says so instead of quietly sending everything Direct (#248).
+    /// </summary>
+    /// <param name="name">The profile that wasn't opened; null when it is not known.</param>
+    /// <param name="why">The error, or null when the master password was cancelled.</param>
+    /// <param name="captureHeld">True when capture would have started on launch and was held back.</param>
     public void ShowProfileNotOpened(string? name, string? why, bool captureHeld)
     {
         var what = name is null ? "Your profile" : $"\"{name}\"";

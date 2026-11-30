@@ -354,3 +354,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   opens the new SOCKS5 port before closing the old one and saving it, and `SocksError` shows a port that couldn't be
   opened at start on the Settings page. `--screenshot` adds `settings-socks-port.png`,
   `banner-profile-arg-missing.png` and `banner-profile-not-created.png`.
+- Lock-screen notification icon (2026-11-30, #288): since libnotify 0.8, `notify-send --icon` sets only the image
+  (`image-path` hint) and leaves `app_icon` empty, and GNOME's lock screen shows the source icon taken from `app_icon`
+  (a gear when empty). `LinuxPlatform.NotifyArguments` adds `--app-icon` with the same name when `notify-send
+  --version` is 0.8 or later (`HasAppIcon`, asked once). libnotify 0.7 (Ubuntu 22.04) gets no such option: it stops at
+  an unknown option, and its `--icon` sets `app_icon` already. Tests in `LinuxNotifyTests`.

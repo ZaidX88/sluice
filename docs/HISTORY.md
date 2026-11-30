@@ -347,3 +347,10 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   version (`objdump -T`, as for the `.deb`'s `libc6` dependency) and writes it into the packaged `install.sh` as
   `GLIBC_MIN`; `install.sh` compares it with `getconf GNU_LIBC_VERSION` (else `ldd --version`) and stops before
   changing anything on an older system. `INSTALL.md` Requirements: glibc 2.34 or later.
+- Profile and settings edge cases (2026-11-30, #249): `EngineHost.NewProfile` saves the new file before switching
+  (a failed save used to leave the engine on the new profile while the pages showed the old one); `LastProfilePath`
+  is recorded only for profiles in the folder (`RememberAsLast`), so a `--profile` file elsewhere is no longer copied
+  in again on each normal launch; a missing `--profile` file is logged and shown in a banner; `ChangeSocksPortAsync`
+  opens the new SOCKS5 port before closing the old one and saving it, and `SocksError` shows a port that couldn't be
+  opened at start on the Settings page. `--screenshot` adds `settings-socks-port.png`,
+  `banner-profile-arg-missing.png` and `banner-profile-not-created.png`.

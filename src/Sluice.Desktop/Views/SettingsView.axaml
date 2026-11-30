@@ -148,6 +148,8 @@
                              LostFocus="OnSocksPortCommit" KeyDown="OnSocksPortKey"/>
                     <TextBlock Classes="Muted" Margin="0,6,0,0" Foreground="{DynamicResource Danger}"
                                Text="Enter a port from 1 to 65535; the current one stays until then." IsVisible="{Binding SocksPortError}"/>
+                    <TextBlock Classes="Muted" Margin="0,6,0,0" Foreground="{DynamicResource Danger}" TextWrapping="Wrap"
+                               Text="{Binding SocksProblem}" IsVisible="{Binding SocksProblem, Converter={x:Static ObjectConverters.IsNotNull}}"/>
                     <TextBlock Classes="Muted" Margin="0,6,0,0" Text="Apps you point at 127.0.0.1 on this port use Sluice's rules even without capturing."/>
                 </StackPanel>
             </Border>

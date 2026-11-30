@@ -64,8 +64,12 @@ The control file and maintainer scripts are in `packaging/linux/deb/`:
 
 Package layout and installer: `packaging/linux/` (`install.sh`, `uninstall.sh`, `sluice.desktop`, `README.txt`, and the
 launcher's source in `launcher/`). `package-linux.sh` compiles the launcher with the system C compiler (`cc`, or `$CC`)
-into `app/sluice`, after building and running its tests (`launcher/launcher-test.c`).
+into `app/sluice`, after building and running its tests (`launcher/launcher-test.c`). It then reads the highest
+`GLIBC_` version the launcher needs (`objdump -T`, from binutils) and writes it into the packaged `install.sh` as
+`GLIBC_MIN` (#242), and into the `.deb`'s `libc6` dependency, so both always match the build machine's glibc.
 `install.sh`:
+- stops before changing anything on a glibc older than `GLIBC_MIN` (`getconf GNU_LIBC_VERSION`, else `ldd --version`),
+  where the launcher couldn't start; it only warns when the version can't be told;
 - installs missing packages with apt/dnf/yum/pacman/zypper: .NET 10 runtime, nftables, libcap, X11/ICE/SM, fontconfig,
   notify-send; falls back to Microsoft's `dotnet-install.sh` (into `/usr/share/dotnet`) where there's no .NET 10 package;
 - uses only a .NET folder that root alone can change (it, the folders above it, everything in it, and links only to

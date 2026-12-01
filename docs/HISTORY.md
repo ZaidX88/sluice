@@ -385,8 +385,11 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   too early counted as connected, skipping the fallback to the built-in client until the health probes restarted the
   tunnel. `LoginFailureAsync` now waits up to 2 s for the verdict line when the test connection failed (not when it went
   through) and looks at the last six lines. Tests in `SshSingBoxTests` with a late error line.
-- glibc 2.31 (2026-12-01, #299, part of #294): the release's Linux job packages inside an `ubuntu:20.04` container, so
-  the launcher links against glibc 2.31 and `package-linux.sh` writes 2.31 into `install.sh`'s `GLIBC_MIN` and the
-  `.deb`'s `libc6` dependency. The launcher uses only long-standing glibc calls (`nftw`, `prctl`, `capget`/`capset`,
-  `syscall`); `getdents64` in `Native/Libc.cs` needs 2.30. The install test adds the tar.gz on `ubuntu:20.04` and
-  `debian:11`, and `debian:10` (glibc 2.28), where `install.sh` must refuse and change nothing (`tar-refused`).
+- glibc 2.31 (2026-12-01, #299, part of #294): the release's Linux job packages inside an `ubuntu:20.04` container
+  (with a `cc` wrapper that drops gcc's built-in `_FORTIFY_SOURCE`, which `-D_FORTIFY_SOURCE=3` redefined under
+  `-Werror`). Built there, the launcher's highest symbol version is only `GLIBC_2.4`, so `package-linux.sh` no longer
+  takes the minimum from the launcher alone: it writes the build system's glibc (2.31) into `install.sh`'s
+  `GLIBC_MIN` and the `.deb`'s `libc6` dependency, or the launcher's version if that were higher; the app itself needs
+  2.30 for `getdents64` in `Native/Libc.cs`. The install test adds the tar.gz on `ubuntu:20.04`, and `debian:10`
+  (glibc 2.28), where `install.sh` must refuse and change nothing (`tar-refused`). `debian:11` was left out: its
+  security archive no longer serves the image's packages, so `install.sh` can't install its dependencies there.

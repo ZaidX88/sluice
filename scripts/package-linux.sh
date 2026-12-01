@@ -56,14 +56,18 @@ open(sys.argv[2], "wb").write(best[1])
 PY
 
 sed -i 's/\r$//' "$STAGE"/*.sh "$STAGE"/*.txt "$STAGE"/*.desktop
-# The C library version the launcher was built against (its highest GLIBC_ symbol version, what dpkg-shlibdeps would
-# find): install.sh refuses an older system (#242), and the .deb depends on it. Taken from this build, so it always
-# matches the compiler's system.
-GLIBC=$(objdump -T "$STAGE/app/sluice" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -n1)
-[ -n "$GLIBC" ] || { echo "no GLIBC_ version found in the launcher" >&2; exit 1; }
+# The oldest C library Sluice runs on: install.sh refuses an older system (#242), and the .deb depends on it. It is the
+# build system's glibc, or the launcher's highest GLIBC_ symbol version (what dpkg-shlibdeps would find) if that were
+# higher. The launcher alone can need far less (2.4 when built on glibc 2.31), but the app's own imports need more
+# (getdents64 in Native/Libc.cs: 2.30), and the build's glibc is the oldest one the release is tested on (#299).
+LAUNCHER_GLIBC=$(objdump -T "$STAGE/app/sluice" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -n1)
+[ -n "$LAUNCHER_GLIBC" ] || { echo "no GLIBC_ version found in the launcher" >&2; exit 1; }
+BUILD_GLIBC=$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)
+[ -n "$BUILD_GLIBC" ] || { echo "can't tell the build system's glibc version" >&2; exit 1; }
+GLIBC=$(printf '%s\n%s\n' "$LAUNCHER_GLIBC" "$BUILD_GLIBC" | sort -V | tail -n1)
 sed -i "s/^GLIBC_MIN=.*/GLIBC_MIN=$GLIBC/" "$STAGE/install.sh"
 grep -qx "GLIBC_MIN=$GLIBC" "$STAGE/install.sh" || { echo "install.sh has no GLIBC_MIN= line" >&2; exit 1; }
-echo "launcher needs glibc $GLIBC or later"
+echo "Sluice needs glibc $GLIBC or later (launcher: $LAUNCHER_GLIBC, build system: $BUILD_GLIBC)"
 # Permissions matter: the installed launcher gets capabilities and refuses to run if anything next to it is writable
 # by group/others (files copied from a Windows drive arrive as 777).
 find "$STAGE" -type d -exec chmod 755 {} +

@@ -52,6 +52,8 @@ are **Unreleased** together with the coming version's section, with the install 
   start. The install guide states the minimum (#242).
 - Linux: Sluice opens in your desktop's dark or light theme even when it runs with capture rights; before, it opened
   light on a dark desktop until the theme was switched once (#253, #268).
+- Windows: after "Restart as administrator" with another administrator account's password, Sluice keeps the theme of
+  the user signed in to Windows; before, it took the other account's light or dark theme (#253, #267).
 - Linux: an app rule written with a full path, such as `/usr/bin/curl` or `/usr/bin/*`, now matches that program;
   before, it never matched and the traffic fell through to the Default rule (#212).
 - Cancelling the master password when Sluice starts no longer runs an empty profile that sends everything

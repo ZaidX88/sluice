@@ -54,4 +54,8 @@ public sealed class WindowsPlatform : IPlatformServices
 
     /// <summary>Drops the Windows DNS cache (<c>DnsFlushResolverCache</c>, as <c>ipconfig /flushdns</c>). Never throws.</summary>
     public void FlushDnsCache() => DnsCache.Flush();
+
+    /// <summary>The signed-in user's app theme (<see cref="DesktopTheme"/>), also when Sluice was restarted elevated as
+    /// another administrator account. Never throws.</summary>
+    public bool? PrefersDarkTheme() => DesktopTheme.Read();
 }

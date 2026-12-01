@@ -375,3 +375,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   capabilities): the `.deb` on Ubuntu 24.04 and 26.04, `install.sh` on Debian 12, Ubuntu 22.04 and 24.04, each
   removed again. The Ubuntu 24.04 runner itself: the `.deb`, `--screenshot` under Xvfb, the same capture with the
   launcher's capture rights (not root), the nftables table gone after stop, purge. Scripts in `.github/install-test/`.
+- SSH bridge closing quietly (2026-12-01, #295): `SshSession` and `SshSingBoxSession` bridged the local socket and
+  the server connection with `Task.WhenAny` of two copies and never awaited the other one, which failed once the
+  streams were closed (aborted read, disposed `NetworkStream`) and reached `TaskScheduler.UnobservedTaskException`;
+  `CrashGuard` logged each as an error. Both now use `StreamBridge.CopyUntilEitherEndsAsync`, which observes both
+  copies. `StreamBridgeTests` checks the old pattern leaves an unobserved failure and the bridge leaves none.

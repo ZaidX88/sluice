@@ -157,12 +157,7 @@ internal sealed class SshSession : IBackendSession
             }
             ready.TrySetResult(null);
             await using (remote)
-            {
-                var a = local.GetStream();
-                var up = a.CopyToAsync(remote, ct);
-                var down = remote.CopyToAsync(a, ct);
-                await Task.WhenAny(up, down);
-            }
+                await StreamBridge.CopyUntilEitherEndsAsync(local.GetStream(), remote, ct);
         }
         catch (Exception) when (ct.IsCancellationRequested || ready.Task.IsCompleted)
         {

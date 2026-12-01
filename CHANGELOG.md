@@ -38,6 +38,8 @@ are **Unreleased** together with the coming version's section, with the install 
   a profile saved that way is saved with basic encryption from now on (#150).
 - Website names are looked up through the tunnel by default, so a new install doesn't leak DNS. Settings and
   profiles you already have keep their choice, and "On this PC" is still in Settings → Privacy (#167).
+- Linux: the tar.gz now runs on glibc 2.31 and later, so Ubuntu 20.04, Debian 11 and the distributions built on them
+  (Linux Lite 5, Mint 20) can install it; before, it needed glibc 2.34 (#299).
 
 ### Fixed
 - An SSH tunnel with a wrong password is no longer shown as connected now and then: Sluice could read sing-box's

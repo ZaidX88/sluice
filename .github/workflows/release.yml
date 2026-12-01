@@ -61,8 +61,6 @@ jobs:
   linux:
     name: Linux packages
     needs: version
-    # Pinned, not ubuntu-latest: the launcher is compiled here, and the .deb requires the C library version it was
-    # built against, so a newer runner would make the .deb refuse to install on Ubuntu 24.04, its lowest release.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +76,15 @@ jobs:
           # the version install.sh pins, downloaded and SHA-256 checked by package-linux.sh (DECISIONS.md, 2026-11-21).
           dotnet publish src/Sluice.Desktop -f net10.0 -r linux-x64 --self-contained false -c Release -p:SluiceFetchDependencies=false -o out/app
           dotnet publish src/Sluice.Cli -f net10.0 -r linux-x64 --self-contained false -c Release -p:SluiceFetchDependencies=false -o out/app
-          scripts/package-linux.sh --deb out/app out/pkg
+          # Packaged in an Ubuntu 20.04 container, so the launcher (the one native program) is linked against glibc 2.31
+          # and the tar.gz runs on Ubuntu 20.04, Debian 11 and later (#294, #299). package-linux.sh reads that minimum
+          # from the launcher and writes it into install.sh and the .deb's libc6 dependency. The .deb itself stays for
+          # Ubuntu 24.04 and later through its dotnet-runtime-10.0 dependency.
+          docker run --rm -v "$PWD:/src" -w /src -e DEBIAN_FRONTEND=noninteractive ubuntu:20.04 bash -euo pipefail -c '
+            apt-get update -q >/dev/null
+            apt-get install -y -q --no-install-recommends build-essential binutils python3 dpkg-dev curl ca-certificates >/dev/null
+            scripts/package-linux.sh --deb out/app out/pkg
+            chown -R "'"$(id -u):$(id -g)"'" out'
           # Release file names carry the version (CONTRIBUTING.md → Releases). The .deb's name already does
           # (sluice_<version>_amd64.deb, the name UpdateCheck looks for); its .sha256 comes from package-linux.sh.
           mkdir -p dist
@@ -184,10 +190,14 @@ jobs:
           # The .deb: Ubuntu 24.04 is its lowest release (dotnet-runtime-10.0 in the archive; docs/linux/INSTALL.md).
           - { image: 'ubuntu:24.04', package: deb }
           - { image: 'ubuntu:26.04', package: deb }
-          # The tar.gz with install.sh: every other distribution, Debian and Ubuntu 22.04 included.
+          # The tar.gz with install.sh: every other distribution, down to glibc 2.31 (#299).
+          - { image: 'ubuntu:20.04', package: tar }
+          - { image: 'debian:11', package: tar }
           - { image: 'debian:12', package: tar }
           - { image: 'ubuntu:22.04', package: tar }
           - { image: 'ubuntu:24.04', package: tar }
+          # An older glibc (2.28) than the launcher needs: install.sh must refuse and change nothing.
+          - { image: 'debian:10', package: tar-refused }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:

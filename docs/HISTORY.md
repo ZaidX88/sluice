@@ -385,3 +385,12 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   too early counted as connected, skipping the fallback to the built-in client until the health probes restarted the
   tunnel. `LoginFailureAsync` now waits up to 2 s for the verdict line when the test connection failed (not when it went
   through) and looks at the last six lines. Tests in `SshSingBoxTests` with a late error line.
+- Linux scripts and small fixes (2026-12-01, #246): `scripts/get-sing-box.sh` skipped the download whenever the file
+  existed, so an interrupted one never resumed and failed the checksum on every run; it now resumes (`curl -C -`) unless
+  the file already verifies, and removes a complete file that doesn't. `install.sh` unpacked sing-box in one `tar … &&
+  cp … && cp …` list, which `set -e` doesn't stop, so a failed unpack still printed "verified"; each step now stops the
+  install. `install.sh --check` reports the sing-box tarball next to it (used first by the install, and checked)
+  instead of "will be downloaded". `TransparentUdp.SendToApp` dropped a reply when the idle sweep closed its socket
+  between the lookup and the send (the first reply of a flow idle for 2 minutes); it now opens a new socket, and the
+  sweep re-checks the socket under its lock before closing it. Test: `LinuxUdpTproxyNetnsTests`
+  (`A_reply_racing_the_idle_sweep_still_arrives`). The README UDP line from the issue was already fixed by #204.

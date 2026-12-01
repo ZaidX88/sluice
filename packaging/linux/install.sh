@@ -242,7 +242,15 @@ fi
 step "Getting sing-box $SINGBOX_VERSION"
 SINGBOX_TGZ=""
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    if [ -x "$DEST/sing-box" ] && "$DEST/sing-box" version 2>/dev/null | grep -q "$SINGBOX_VERSION"; then say "Installed."; else say "Not installed yet (will be downloaded)."; fi
+    # In the order the install uses them: the file next to this script first.
+    if [ -f "$HERE/$SINGBOX_ASSET" ]; then
+        if echo "$SINGBOX_SHA256  $HERE/$SINGBOX_ASSET" | sha256sum -c - >/dev/null 2>&1; then
+            say "$SINGBOX_ASSET from this folder will be used (SHA-256 checked)."
+        else
+            say "$SINGBOX_ASSET in this folder doesn't match the official release; the install would stop. Replace it."
+        fi
+    elif [ -x "$DEST/sing-box" ] && "$DEST/sing-box" version 2>/dev/null | grep -q "$SINGBOX_VERSION"; then say "Installed."
+    else say "Not installed yet (will be downloaded)."; fi
 else
     work=$(mktemp -d)
     if [ -f "$HERE/$SINGBOX_ASSET" ]; then
@@ -258,7 +266,10 @@ else
     fi
     if [ -n "$SINGBOX_TGZ" ]; then
         echo "$SINGBOX_SHA256  $SINGBOX_TGZ" | sha256sum -c - >/dev/null 2>&1 || die "sing-box checksum mismatch: $SINGBOX_TGZ is not the official release"
-        tar -xzf "$SINGBOX_TGZ" -C "$work" && cp "$work"/sing-box-*/sing-box "$work/sing-box.keep" && cp "$work"/sing-box-*/LICENSE "$work/sing-box-LICENSE.txt"
+        # Each step on its own: set -e doesn't stop a failing command inside an && list.
+        tar -xzf "$SINGBOX_TGZ" -C "$work" || die "could not unpack $SINGBOX_TGZ. Sluice wasn't installed or updated."
+        cp "$work"/sing-box-*/sing-box "$work/sing-box.keep" || die "sing-box is missing from $SINGBOX_TGZ. Sluice wasn't installed or updated."
+        cp "$work"/sing-box-*/LICENSE "$work/sing-box-LICENSE.txt" || die "LICENSE is missing from $SINGBOX_TGZ. Sluice wasn't installed or updated."
         say "sing-box verified (SHA-256)"
     fi
 fi

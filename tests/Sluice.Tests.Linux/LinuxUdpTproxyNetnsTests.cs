@@ -163,6 +163,40 @@ public class LinuxUdpTproxyNetnsTests
         Assert.DoesNotContain("sluice", Run("nft", "list tables"));
     }
 
+    /// <summary>
+    /// #246: a reply whose socket the idle sweep closes just after <see cref="TransparentUdp.SendToApp"/> found it (the
+    /// first reply of a flow that was idle) still reaches the app, through a new socket. Before, it was dropped.
+    /// </summary>
+    [Fact]
+    public async Task A_reply_racing_the_idle_sweep_still_arrives()
+    {
+        if (!Enabled) return;
+        AddDefaultRoute();
+
+        var errors = new ConcurrentQueue<string>();
+        using var tproxy = TransparentUdp.Open((_, _, _) => { }, errors.Enqueue);
+        using var app = new UdpClient(new IPEndPoint(IPAddress.Parse("192.0.2.1"), 0));
+        var appEndPoint = (IPEndPoint)app.Client.LocalEndPoint!;
+        var from = new IPEndPoint(IPAddress.Parse("198.18.0.42"), 443);
+
+        tproxy.SendToApp(from, appEndPoint, "one"u8);
+        Assert.Equal("one", Encoding.ASCII.GetString((await app.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5))).Buffer));
+        Assert.Equal(1, tproxy.ReplySockets);
+
+        // The sweep runs between the lookup and the send, as the capture's timer can.
+        var swept = 0;
+        tproxy.AfterReplyLookup = () => { if (swept == 0) swept = tproxy.SweepReplies(TimeSpan.Zero); };
+        tproxy.SendToApp(from, appEndPoint, "two"u8);
+        tproxy.AfterReplyLookup = null;
+
+        Assert.Equal(1, swept);
+        var reply = await app.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(from, reply.RemoteEndPoint);
+        Assert.Equal("two", Encoding.ASCII.GetString(reply.Buffer));
+        Assert.Equal(1, tproxy.ReplySockets);          // the new socket, kept for the flow's next replies
+        Assert.Empty(errors);
+    }
+
     /// <summary>A dummy interface with a default route, as a real machine has one: the app's first route lookup needs it.
     /// Once per namespace (the tests share it).</summary>
     private static void AddDefaultRoute()

@@ -367,3 +367,11 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   `UISettings`' answer for the other account. `WindowsDesktopThemeTests`. Live: in a dark signed-in user's
   session, Sluice running elevated as a light administrator account opens dark and follows switches on activation;
   an unelevated `runas` start may not read the other hive (Administrators deny-only), so it keeps that account's theme.
+- Release install test (2026-12-01, #292): `release.yml` installs every package before the draft Release. Windows
+  Server 2022 and 2025: Setup runs silently with outbound network blocked (default outbound Block, the runner's own
+  processes allowed) and the CLI starts offline; files, self-contained runtime, Start Menu shortcut and its app ID,
+  both firewall rules and the uninstall entry are checked; `--screenshot`; a CLI capture sends `curl` through a local
+  SOCKS5 test tunnel by name; the silent uninstall leaves nothing. Containers (`--cap-add` for the launcher's
+  capabilities): the `.deb` on Ubuntu 24.04 and 26.04, `install.sh` on Debian 12, Ubuntu 22.04 and 24.04, each
+  removed again. The Ubuntu 24.04 runner itself: the `.deb`, `--screenshot` under Xvfb, the same capture with the
+  launcher's capture rights (not root), the nftables table gone after stop, purge. Scripts in `.github/install-test/`.

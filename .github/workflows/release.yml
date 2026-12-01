@@ -6,6 +6,9 @@
 #
 # Run by hand (Actions → Release → Run workflow) it only builds the packages from the chosen ref and keeps them as
 # workflow artifacts: a dry run, and a way to get a release-candidate installer for testing.
+#
+# Either way, every package is then installed, started and removed on clean runners and containers (install-test-*
+# jobs, #292); the draft Release is created only when they all pass.
 name: Release
 
 on:
@@ -124,9 +127,108 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # ---------------------------------------------------------------- install test (#292)
+  # Every package is installed on clean runners and containers, started, used for a short capture through a local
+  # SOCKS5 test tunnel and removed (.github/install-test/). The draft Release waits for all of it. Not covered, still a
+  # manual pass before the tag: a clean Windows 10/11 client, SmartScreen and UAC, toasts, tray, desktop theme, GNOME.
+  test-profile:
+    name: Install test profile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run .github/install-test/make-profile.cs -- install-test.sluice
+      - uses: actions/upload-artifact@v4
+        with:
+          name: install-test-profile
+          path: install-test.sluice
+          if-no-files-found: error
+
+  install-test-windows:
+    name: Install test (${{ matrix.os }})
+    needs: [version, windows, test-profile]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: install-test-profile
+          path: profile
+      - name: Install, check, capture, uninstall
+        shell: pwsh
+        run: ./.github/install-test/windows.ps1 -Version '${{ needs.version.outputs.version }}' -Dist dist -ProfileFile profile/install-test.sluice -Out out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: install-test-${{ matrix.os }}
+          path: out/
+
+  install-test-linux-clean:
+    name: Install test (${{ matrix.image }}, ${{ matrix.package }})
+    needs: [version, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The .deb: Ubuntu 24.04 is its lowest release (dotnet-runtime-10.0 in the archive; docs/linux/INSTALL.md).
+          - { image: 'ubuntu:24.04', package: deb }
+          - { image: 'ubuntu:26.04', package: deb }
+          # The tar.gz with install.sh: every other distribution, Debian and Ubuntu 22.04 included.
+          - { image: 'debian:12', package: tar }
+          - { image: 'ubuntu:22.04', package: tar }
+          - { image: 'ubuntu:24.04', package: tar }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: ${{ matrix.image }}
+      # The capabilities the launcher carries: a file with capabilities outside the container's set can't be run.
+      options: --cap-add NET_ADMIN --cap-add SYS_PTRACE --cap-add DAC_READ_SEARCH
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - name: Install, check, remove
+        run: bash .github/install-test/linux-container.sh ${{ matrix.package }} '${{ needs.version.outputs.version }}' dist
+
+  install-test-linux:
+    name: Install test (Ubuntu 24.04 runner, capture)
+    needs: [version, linux, test-profile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: install-test-profile
+          path: profile
+      - name: Install, screenshots, capture, remove
+        run: bash .github/install-test/linux-host.sh '${{ needs.version.outputs.version }}' dist profile/install-test.sluice out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: install-test-ubuntu-runner
+          path: out/
+
   release:
     name: Draft the GitHub Release
-    needs: [version, linux, windows]
+    needs: [version, linux, windows, install-test-windows, install-test-linux-clean, install-test-linux]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

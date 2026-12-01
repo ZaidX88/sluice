@@ -72,4 +72,5 @@ GitHub Actions (#51): build both desktop targets; run the tests on Windows and L
 sing-box) (#72, after #41 and #33). Optionally run `scripts/linux/capture-livetest.sh` in a privileged Linux job (#73).
 
 - **Release packages from tags:** done (#74). `.github/workflows/release.yml` builds the packages from a tag `vX.Y.Z`
-  and drafts the GitHub Release ([CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases)).
+  and drafts the GitHub Release ([CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases)), after installing and
+  testing every package on clean runners and containers (#292).

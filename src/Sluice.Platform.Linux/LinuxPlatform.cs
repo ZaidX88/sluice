@@ -98,7 +98,7 @@ public sealed class LinuxPlatform : IPlatformServices
         try
         {
             var psi = new ProcessStartInfo("notify-send") { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
-            foreach (var arg in NotifyArguments(title, message, isError, File.Exists(InstalledIconPath)))
+            foreach (var arg in NotifyArguments(title, message, isError, File.Exists(InstalledIconPath), HasAppIconOption.Value))
                 psi.ArgumentList.Add(arg);
             if (!Native.Libc.ClearPassedOn(out _)) return;   // notify-send gets no capabilities, or doesn't start
             using var p = Process.Start(psi);
@@ -116,15 +116,52 @@ public sealed class LinuxPlatform : IPlatformServices
     /// <summary>notify-send's arguments: Sluice's own icon when install.sh installed it, otherwise the theme's generic
     /// VPN icon (a build folder or the unpacked archive). No desktop-entry hint, and an app name that isn't the desktop
     /// file's ("Sluice", not "sluice"): GNOME Shell removes a notification tied to an app as soon as its sender leaves the
-    /// bus, and notify-send leaves right after sending, so the notification would never show (#178).</summary>
-    internal static IReadOnlyList<string> NotifyArguments(string title, string message, bool isError, bool iconInstalled) =>
-    [
-        "--app-name=Sluice",
-        $"--urgency={(isError ? "critical" : "normal")}",
-        $"--icon={(iconInstalled ? "sluice" : "network-vpn")}",
-        title,
-        message,
-    ];
+    /// bus, and notify-send leaves right after sending, so the notification would never show (#178).
+    /// Since libnotify 0.8.8, <c>--icon</c> sets only the notification's image; the app icon, which GNOME's lock screen
+    /// shows, needs <c>--app-icon</c>, added in the same version (#288). Older notify-send (0.7.9 on Ubuntu 22.04, 0.8.3
+    /// on 24.04) has no such option and stops at it without showing anything, but its <c>--icon</c> sets the app icon
+    /// already, so <paramref name="appIconOption"/> says whether to add it (<see cref="HasAppIconOption"/>).</summary>
+    internal static IReadOnlyList<string> NotifyArguments(string title, string message, bool isError, bool iconInstalled,
+        bool appIconOption)
+    {
+        var icon = iconInstalled ? "sluice" : "network-vpn";
+        List<string> args = ["--app-name=Sluice", $"--urgency={(isError ? "critical" : "normal")}", $"--icon={icon}"];
+        if (appIconOption) args.Add($"--app-icon={icon}");
+        args.Add(title);
+        args.Add(message);
+        return args;
+    }
+
+    /// <summary>Whether this system's notify-send has <c>--app-icon</c> (libnotify 0.8.8 or later), from
+    /// <c>notify-send --help</c>, asked once on the first notification. False when it can't be told: notifications
+    /// then still show, only without the lock-screen icon on 0.8.8 and later.</summary>
+    static readonly Lazy<bool> HasAppIconOption = new(() => HasAppIcon(NotifySendHelp()));
+
+    static string? NotifySendHelp()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("notify-send", "--help")
+                { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+            if (!Native.Libc.ClearPassedOn(out _)) return null;
+            using var p = Process.Start(psi);
+            if (p is null) return null;
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            _ = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(TimeSpan.FromSeconds(2))) { try { p.Kill(); } catch (InvalidOperationException) { } return null; }
+            return p.ExitCode == 0 ? stdout.Result : null;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>True when <c>notify-send --help</c> lists the <c>--app-icon</c> option
+    /// ("  -n, --app-icon=ICON   Specifies an application icon…"), which libnotify has since 0.8.8.</summary>
+    internal static bool HasAppIcon(string? helpOutput) =>
+        System.Text.RegularExpressions.Regex.IsMatch(helpOutput ?? "", @"^\s*(?:-\w,\s*)?--app-icon[=\s]",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
 
     // ---------- the desktop's theme (#266, #253's Coordination) ----------
 

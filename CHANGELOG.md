@@ -40,6 +40,8 @@ are **Unreleased** together with the coming version's section, with the install 
   profiles you already have keep their choice, and "On this PC" is still in Settings → Privacy (#167).
 
 ### Fixed
+- Linux: notifications that arrive while the screen is locked show Sluice's icon on the lock screen instead of a
+  generic gear (#288).
 - Profiles and the SOCKS5 port no longer end up half changed (#249). A new profile that can't be saved leaves the
   current one running, with a message. `--profile` with a file outside Sluice's profiles folder no longer adds a copy
   ("work (2)", "work (3)"…) on later launches, and a `--profile` file that doesn't exist is reported. A SOCKS5 port

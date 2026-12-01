@@ -40,6 +40,8 @@ are **Unreleased** together with the coming version's section, with the install 
   profiles you already have keep their choice, and "On this PC" is still in Settings → Privacy (#167).
 
 ### Fixed
+- SSH tunnels no longer fill the log with "A background task failed and nothing handled it" errors when a
+  session closes, fails to log in or restarts; nothing had actually failed (#295).
 - Linux: notifications that arrive while the screen is locked show Sluice's icon on the lock screen instead of a
   generic gear (#288).
 - Profiles and the SOCKS5 port no longer end up half changed (#249). A new profile that can't be saved leaves the

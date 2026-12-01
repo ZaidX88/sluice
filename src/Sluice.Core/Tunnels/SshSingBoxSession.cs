@@ -254,8 +254,7 @@ internal sealed class TransportBridge : IDisposable
                     try
                     {
                         await using var remote = await _connect();
-                        var a = local.GetStream();
-                        await Task.WhenAny(a.CopyToAsync(remote, _cts.Token), remote.CopyToAsync(a, _cts.Token));
+                        await StreamBridge.CopyUntilEitherEndsAsync(local.GetStream(), remote, _cts.Token);
                     }
                     catch (Exception ex) when (!_cts.IsCancellationRequested)
                     {

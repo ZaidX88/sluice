@@ -295,6 +295,11 @@ the repository**:
   `sluice_1.0.0_amd64.deb`, `Sluice-Setup-1.0.0-x64.exe`), each with a `.sha256`, and creates a **draft** GitHub Release with them; the owner reviews it and publishes it (a `-rc` tag
   becomes a pre-release). Run by hand from the Actions tab, the workflow only builds the packages and keeps them as
   workflow artifacts (a dry run, or a test installer). Built packages are never committed.
+  Either way, each package is then installed, started, used for a short capture and removed on clean runners and
+  containers (Windows Server 2022 and 2025; the `.deb` on Ubuntu 24.04 and 26.04; `install.sh` on Debian 12 and
+  Ubuntu 22.04 and 24.04; `.github/install-test/`, #292), and the draft is created only when all of that passes. A
+  clean Windows 10/11 client, SmartScreen, UAC, notifications, the tray and a GNOME desktop are still checked by hand
+  before the tag.
 - **Release notes** come from [CHANGELOG.md](../CHANGELOG.md), plus the install links, written into the draft by
   `scripts/release-notes.sh`. A release candidate (`1.0.0-rc.1`) gets `Unreleased` joined with the version's section
   while that one is still marked "not released yet" (one list per group), or `Unreleased` alone if there is no such

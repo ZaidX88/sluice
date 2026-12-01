@@ -135,14 +135,37 @@ internal sealed class SshSingBoxSession : IBackendSession
         {
             error = ex;
         }
-        var output = string.Join(" | ", _box!.RecentOutput.TakeLast(3));
-        if (output.Contains("unable to authenticate", StringComparison.OrdinalIgnoreCase))
-            throw new SshLoginException($"SSH authentication failed for {_tunnel.Username}: {LastError(output)}");
-        if (output.Contains("handshake failed", StringComparison.OrdinalIgnoreCase) || output.Contains("host key", StringComparison.OrdinalIgnoreCase))
-            throw new SshLoginException($"SSH connection failed: {LastError(output)}");
+        var box = _box!;
+        if (await LoginFailureAsync(() => box.RecentOutput, failed: error is not null, VerdictGrace, _tunnel.Username, ct) is { } login)
+            throw login;
         if (error is OperationCanceledException && !ct.IsCancellationRequested)
             throw new ProxyException("SSH login did not finish within 25 s");
         // Anything else (e.g. the test target refused) still means the login worked.
+    }
+
+    /// <summary>How long to wait for sing-box's own error line after the test connection failed (#297).</summary>
+    internal static readonly TimeSpan VerdictGrace = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The login failure sing-box reported, or null when it reported none. sing-box's output arrives asynchronously, so
+    /// when the test connection <paramref name="failed"/>, its error line may come a moment later: it's waited for up to
+    /// <paramref name="grace"/> (#297). Before, the output was read once, right away, and a failed login read too early
+    /// counted as connected. A test connection that went through proves the login, so nothing is waited for then.
+    /// </summary>
+    internal static async Task<SshLoginException?> LoginFailureAsync(Func<string[]> recentOutput, bool failed, TimeSpan grace,
+        string? user, CancellationToken ct)
+    {
+        var until = DateTime.UtcNow + (failed ? grace : TimeSpan.Zero);
+        while (true)
+        {
+            var output = string.Join(" | ", recentOutput().TakeLast(6));
+            if (output.Contains("unable to authenticate", StringComparison.OrdinalIgnoreCase))
+                return new SshLoginException($"SSH authentication failed for {user}: {LastError(output)}");
+            if (output.Contains("handshake failed", StringComparison.OrdinalIgnoreCase) || output.Contains("host key", StringComparison.OrdinalIgnoreCase))
+                return new SshLoginException($"SSH connection failed: {LastError(output)}");
+            if (DateTime.UtcNow >= until || ct.IsCancellationRequested) return null;
+            await Task.Delay(50, CancellationToken.None);
+        }
     }
 
     private static string LastError(string output)

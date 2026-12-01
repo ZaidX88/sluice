@@ -380,3 +380,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   streams were closed (aborted read, disposed `NetworkStream`) and reached `TaskScheduler.UnobservedTaskException`;
   `CrashGuard` logged each as an error. Both now use `StreamBridge.CopyUntilEitherEndsAsync`, which observes both
   copies. `StreamBridgeTests` checks the old pattern leaves an unobserved failure and the bridge leaves none.
+- sing-box SSH login verdict (2026-12-01, #297): `SshSingBoxSession.VerifyLoginAsync` read sing-box's last three
+  output lines once, right after its test connection; the output arrives asynchronously, so a failed login read a moment
+  too early counted as connected, skipping the fallback to the built-in client until the health probes restarted the
+  tunnel. `LoginFailureAsync` now waits up to 2 s for the verdict line when the test connection failed (not when it went
+  through) and looks at the last six lines. Tests in `SshSingBoxTests` with a late error line.

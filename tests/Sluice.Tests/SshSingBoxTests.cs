@@ -20,6 +20,56 @@ public class SshSingBoxTests
         return b;
     }
 
+    private const string AuthError = "ERROR[0007] [3176914536 7.5s] connection: open connection to 127.0.0.1:22 using outbound/ssh[out]: " +
+        "connect to ssh server: ssh: handshake failed: ssh: unable to authenticate, attempted methods [none password], no supported methods remain";
+
+    // #297: sing-box's error line can arrive just after the failed test connection; it must still count.
+    [Fact]
+    public async Task LoginFailure_WaitsForAnErrorLineThatArrivesLate()
+    {
+        var lines = new List<string> { "INFO[0000] sing-box started" };
+        var late = Task.Delay(300).ContinueWith(_ => { lock (lines) lines.Add(AuthError); });
+        string[] Output() { lock (lines) return lines.ToArray(); }
+
+        var failure = await SshSingBoxSession.LoginFailureAsync(Output, failed: true, TimeSpan.FromSeconds(5), "alice", CancellationToken.None);
+
+        Assert.NotNull(failure);
+        Assert.StartsWith("SSH authentication failed for alice: ssh: unable to authenticate", failure.Message);
+        await late;
+    }
+
+    [Fact]
+    public async Task LoginFailure_ReadOnceRightAway_WouldHaveMissedIt()
+    {
+        // What happened before #297: no wait, so a line still on its way isn't seen.
+        var none = await SshSingBoxSession.LoginFailureAsync(() => ["INFO[0000] sing-box started"], failed: true, TimeSpan.Zero, "alice", CancellationToken.None);
+        Assert.Null(none);
+    }
+
+    [Fact]
+    public async Task LoginFailure_FoundAmongLaterLines_AndHandshakeFailuresCount()
+    {
+        string[] output = [AuthError, "INFO a", "INFO b", "INFO c"];   // three lines after it: beyond the old last-3 window
+        Assert.NotNull(await SshSingBoxSession.LoginFailureAsync(() => output, failed: true, TimeSpan.Zero, "alice", CancellationToken.None));
+
+        string[] hostKey = ["ERROR connect to ssh server: ssh: handshake failed: knownhosts: key mismatch"];
+        var failure = await SshSingBoxSession.LoginFailureAsync(() => hostKey, failed: true, TimeSpan.Zero, "alice", CancellationToken.None);
+        Assert.StartsWith("SSH connection failed:", failure!.Message);
+    }
+
+    [Fact]
+    public async Task LoginFailure_NoErrorLine_MeansTheLoginWorked_WithoutWaitingWhenTheTestWentThrough()
+    {
+        var clock = Stopwatch.StartNew();
+        Assert.Null(await SshSingBoxSession.LoginFailureAsync(() => ["INFO ok"], failed: false, TimeSpan.FromSeconds(5), "alice", CancellationToken.None));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), "a test connection that went through needs no wait");
+
+        // Failed test connection but no error line (e.g. the test target refused): waits the grace, then the login worked.
+        clock.Restart();
+        Assert.Null(await SshSingBoxSession.LoginFailureAsync(() => ["INFO ok"], failed: true, TimeSpan.FromMilliseconds(300), "alice", CancellationToken.None));
+        Assert.True(clock.Elapsed >= TimeSpan.FromMilliseconds(250));
+    }
+
     [Fact]
     public void HostKey_FromBlob_UsesTheKeyTypeInsideTheBlob_AndOpenSshFingerprint()
     {

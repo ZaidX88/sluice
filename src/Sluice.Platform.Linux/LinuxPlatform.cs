@@ -117,10 +117,10 @@ public sealed class LinuxPlatform : IPlatformServices
     /// VPN icon (a build folder or the unpacked archive). No desktop-entry hint, and an app name that isn't the desktop
     /// file's ("Sluice", not "sluice"): GNOME Shell removes a notification tied to an app as soon as its sender leaves the
     /// bus, and notify-send leaves right after sending, so the notification would never show (#178).
-    /// Since libnotify 0.8, <c>--icon</c> sets only the notification's image; the app icon, which GNOME's lock screen
-    /// shows, needs <c>--app-icon</c> (#288). libnotify 0.7 (Ubuntu 22.04) has no such option and stops at it without
-    /// showing anything, but its <c>--icon</c> sets the app icon already, so <paramref name="appIconOption"/> says
-    /// whether to add it (<see cref="HasAppIconOption"/>).</summary>
+    /// Since libnotify 0.8.8, <c>--icon</c> sets only the notification's image; the app icon, which GNOME's lock screen
+    /// shows, needs <c>--app-icon</c>, added in the same version (#288). Older notify-send (0.7.9 on Ubuntu 22.04, 0.8.3
+    /// on 24.04) has no such option and stops at it without showing anything, but its <c>--icon</c> sets the app icon
+    /// already, so <paramref name="appIconOption"/> says whether to add it (<see cref="HasAppIconOption"/>).</summary>
     internal static IReadOnlyList<string> NotifyArguments(string title, string message, bool isError, bool iconInstalled,
         bool appIconOption)
     {
@@ -132,16 +132,16 @@ public sealed class LinuxPlatform : IPlatformServices
         return args;
     }
 
-    /// <summary>Whether this system's notify-send has <c>--app-icon</c> (libnotify 0.8 or later), from
-    /// <c>notify-send --version</c>, asked once on the first notification. False when it can't be told: notifications
-    /// then still show, only without the lock-screen icon on 0.8.</summary>
-    static readonly Lazy<bool> HasAppIconOption = new(() => HasAppIcon(NotifySendVersion()));
+    /// <summary>Whether this system's notify-send has <c>--app-icon</c> (libnotify 0.8.8 or later), from
+    /// <c>notify-send --help</c>, asked once on the first notification. False when it can't be told: notifications
+    /// then still show, only without the lock-screen icon on 0.8.8 and later.</summary>
+    static readonly Lazy<bool> HasAppIconOption = new(() => HasAppIcon(NotifySendHelp()));
 
-    static string? NotifySendVersion()
+    static string? NotifySendHelp()
     {
         try
         {
-            var psi = new ProcessStartInfo("notify-send", "--version")
+            var psi = new ProcessStartInfo("notify-send", "--help")
                 { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
             if (!Native.Libc.ClearPassedOn(out _)) return null;
             using var p = Process.Start(psi);
@@ -157,15 +157,11 @@ public sealed class LinuxPlatform : IPlatformServices
         }
     }
 
-    /// <summary>True for <c>notify-send --version</c> output of libnotify 0.8 or later ("notify-send 0.8.8").</summary>
-    internal static bool HasAppIcon(string? versionOutput)
-    {
-        var m = System.Text.RegularExpressions.Regex.Match(versionOutput ?? "", @"(\d+)\.(\d+)");
-        return m.Success
-            && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var major)
-            && int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var minor)
-            && (major > 0 || minor >= 8);
-    }
+    /// <summary>True when <c>notify-send --help</c> lists the <c>--app-icon</c> option
+    /// ("  -n, --app-icon=ICON   Specifies an application icon…"), which libnotify has since 0.8.8.</summary>
+    internal static bool HasAppIcon(string? helpOutput) =>
+        System.Text.RegularExpressions.Regex.IsMatch(helpOutput ?? "", @"^\s*(?:-\w,\s*)?--app-icon[=\s]",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
 
     // ---------- the desktop's theme (#266, #253's Coordination) ----------
 

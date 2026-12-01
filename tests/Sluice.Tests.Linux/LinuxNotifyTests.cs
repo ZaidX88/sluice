@@ -3,7 +3,7 @@ using Sluice.Platform.Linux;
 namespace Sluice.Tests;
 
 /// <summary>Notifications (#178): Sluice's own icon when install.sh installed it, the theme's VPN icon otherwise; also
-/// as the app icon with libnotify 0.8 or later (#288).</summary>
+/// as the app icon when notify-send has <c>--app-icon</c> (libnotify 0.8.8 or later, #288).</summary>
 public sealed class LinuxNotifyTests
 {
     [Fact]
@@ -26,27 +26,58 @@ public sealed class LinuxNotifyTests
     [Theory]
     [InlineData(true, "sluice")]
     [InlineData(false, "network-vpn")]
-    public void Libnotify_0_7_gets_no_app_icon_option(bool iconInstalled, string icon)
+    public void Without_the_option_no_app_icon_is_passed(bool iconInstalled, string icon)
     {
-        // 0.7's notify-send stops at an unknown option without showing anything; its --icon sets the app icon anyway
+        // notify-send before 0.8.8 stops at an unknown option without showing anything; its --icon sets the app icon anyway
         Assert.Equal(
             ["--app-name=Sluice", "--urgency=normal", $"--icon={icon}", "Title", "Message"],
             LinuxPlatform.NotifyArguments("Title", "Message", isError: false, iconInstalled, appIconOption: false));
     }
 
-    [Theory]
-    [InlineData("notify-send 0.8.8\n", true)]
-    [InlineData("notify-send 0.8.3", true)]
-    [InlineData("notify-send 0.10.1", true)]
-    [InlineData("notify-send 1.0", true)]
-    [InlineData("notify-send 0.7.9\n", false)]
-    [InlineData("notify-send 0.7.12", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    [InlineData("notify-send", false)]
-    public void The_app_icon_option_needs_libnotify_0_8(string? versionOutput, bool expected)
+    // notify-send --help, its "Application Options" lines up to --category: 0.8.8 (Ubuntu 26.04) lists --app-icon,
+    // 0.8.3 (Ubuntu 24.04) and 0.7.9 (Ubuntu 22.04) don't
+    const string Help088 = """
+        Application Options:
+          -u, --urgency=LEVEL               Specifies the urgency level (low, normal, critical).
+          -t, --expire-time=TIME            Specifies the timeout in milliseconds at which to expire the notification.
+          -a, --app-name=APP_NAME           Specifies the app name for the notification
+          -i, --icon=ICON                   Specifies an icon filename or stock icon to display.
+          -n, --app-icon=ICON               Specifies an application icon filename or app icon name. The server may or may not display it.
+          -c, --category=TYPE[,TYPE...]     Specifies the notification category.
+        """;
+    const string Help083 = """
+        Application Options:
+          -u, --urgency=LEVEL               Specifies the urgency level (low, normal, critical).
+          -t, --expire-time=TIME            Specifies the timeout in milliseconds at which to expire the notification.
+          -a, --app-name=APP_NAME           Specifies the app name for the icon
+          -i, --icon=ICON                   Specifies an icon filename or stock icon to display.
+          -c, --category=TYPE[,TYPE...]     Specifies the notification category.
+        """;
+    const string Help079 = """
+        Application Options:
+          -u, --urgency=LEVEL               Specifies the urgency level (low, normal, critical).
+          -t, --expire-time=TIME            Specifies the timeout in milliseconds at which to expire the notification.
+          -a, --app-name=APP_NAME           Specifies the app name for the icon
+          -i, --icon=ICON[,ICON...]         Specifies an icon filename or stock icon to display.
+          -c, --category=TYPE[,TYPE...]     Specifies the notification category.
+        """;
+
+    [Fact]
+    public void The_app_icon_option_is_used_when_notify_send_lists_it()
     {
-        Assert.Equal(expected, LinuxPlatform.HasAppIcon(versionOutput));
+        Assert.True(LinuxPlatform.HasAppIcon(Help088));
+        Assert.True(LinuxPlatform.HasAppIcon("  --app-icon=ICON   Specifies an application icon"));
+    }
+
+    [Theory]
+    [InlineData(Help083)]
+    [InlineData(Help079)]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("  -i, --icon=ICON   Specifies an icon; see also --app-icon in newer versions")]
+    public void Without_the_listed_option_it_is_left_out(string? helpOutput)
+    {
+        Assert.False(LinuxPlatform.HasAppIcon(helpOutput));
     }
 
     [Theory]

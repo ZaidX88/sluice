@@ -174,7 +174,9 @@ public static class PlatformServices
   (`NoPlatform`) and any platform that doesn't read it yet. Linux reads xdg-desktop-portal's `color-scheme` from a
   helper without capabilities (#266, `DesktopTheme`: `gdbus`, else `busctl`, each `ReadOne` then `Read`; 1 dark, 0 or 2
   light (0 is how GNOME stores "Light", #284), any other value or failure null; all within one second), Windows the
-  signed-in user's `AppsUseLightTheme` (#267), and the desktop app uses it at start when no `--theme` is given (#268).
+  signed-in user's `AppsUseLightTheme` (#267, `DesktopTheme`: the user of Sluice's own session from
+  `WTSQuerySessionInformation`, read from `HKCU` when that is Sluice's account, else from `HKU\<their SID>`; 0 dark, 1
+  light, anything else null), and the desktop app uses it at start when no `--theme` is given (#268).
   The Linux helper also runs in the user's own groups (`ProcessStartInfo.UserName`, else as before; #284): while
   capture is on, Sluice runs in its network group, and the portal may open a caller's `/proc/<pid>/root` only when the
   caller's user and group IDs match its own, so it would refuse a helper in Sluice's group.

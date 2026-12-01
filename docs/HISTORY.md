@@ -360,3 +360,10 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   `notify-send --help` lists it (`HasAppIcon`, asked once), rather than going by the version number. Older notify-send
   (0.7.9 on Ubuntu 22.04, 0.8.3 on 24.04, 0.8.1 on Debian 12) stops at an unknown option, and its `--icon` sets
   `app_icon` already, so the option isn't passed there. Tests in `LinuxNotifyTests`.
+- Windows desktop theme (2026-12-01, #267, part of #253): `WindowsPlatform.PrefersDarkTheme` reads
+  `AppsUseLightTheme` (0 dark, 1 light) of the user signed in to Sluice's session (`DesktopTheme`, user name from
+  `WTSQuerySessionInformation`): from `HKCU` when Sluice runs as that user, otherwise from `HKU\<their SID>`, so
+  "Restart as administrator" with another administrator's password keeps the signed-in user's theme instead of
+  `UISettings`' answer for the other account. `WindowsDesktopThemeTests`. Live: in a dark signed-in user's
+  session, Sluice running elevated as a light administrator account opens dark and follows switches on activation;
+  an unelevated `runas` start may not read the other hive (Administrators deny-only), so it keeps that account's theme.

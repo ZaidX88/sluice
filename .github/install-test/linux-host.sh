@@ -19,6 +19,9 @@ step "Install"
 # The runner image ships a .NET SDK in /usr/share/dotnet that the runner's user can change; the launcher rightly refuses
 # such a runtime. Remove it so the .deb is tested as on a clean system: with Ubuntu's dotnet-runtime-10.0.
 sudo rm -rf /usr/share/dotnet /etc/dotnet
+# The hosted image also lets its user write to /opt; the launcher refuses to run below a folder others can change, as
+# it should. On a normal system /opt is root's, 755.
+sudo chown root:root /opt && sudo chmod 755 /opt
 sudo apt-get update -q
 check "apt installs the .deb with its dependencies" "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q '$DEB' >&2"
 check "the launcher has its capture rights" "getcap /opt/sluice/sluice | grep -q cap_net_admin"

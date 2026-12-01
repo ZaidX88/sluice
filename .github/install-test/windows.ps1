@@ -23,6 +23,8 @@ function Check([string]$what, [bool]$ok, [string]$detail = '') {
 function Step([string]$s) { Write-Host "`n== $s" }
 
 New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$ProfileFile = (Resolve-Path $ProfileFile).Path
 $setup = (Resolve-Path (Join-Path $Dist "Sluice-Setup-$Version-x64.exe")).Path
 $app = Join-Path $env:ProgramFiles 'Sluice'
 $exes = 'Sluice.Desktop.exe', 'Sluice.Cli.exe', 'sing-box.exe' | ForEach-Object { Join-Path $app $_ }
@@ -137,6 +139,7 @@ Check 'after capture, curl works directly' ($after -match '^[23]\d\d$') "(http $
 Step 'Uninstall'
 $p = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$Out\uninstall.log" -PassThru -Wait
 Check 'the uninstaller exits with 0' ($p.ExitCode -eq 0) "(exit code $($p.ExitCode))"
+if ($p.ExitCode) { Get-ChildItem $env:TEMP -Filter 'Setup Log*.txt' -ErrorAction SilentlyContinue | Copy-Item -Destination $Out }
 # The uninstaller finishes in a copy of itself; wait for it to remove the folder.
 for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep 1 }
 Check 'install folder removed' (-not (Test-Path $app))

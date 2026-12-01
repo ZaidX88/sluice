@@ -9,19 +9,18 @@
 # carries (--cap-add NET_ADMIN SYS_PTRACE DAC_READ_SEARCH): a file with capabilities outside the bounding set can't run.
 # Every check is reported; the script fails at the end when any failed.
 set -u
-KIND=$1; VERSION=$2; DIST=$(realpath "$3")
+KIND=$1; SLUICE_VERSION=$2; DIST=$(realpath "$3")
 FAILED=()
 check() { if eval "$2" >/dev/null 2>&1; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILED+=("$1"); fi; }
 step() { printf '\n== %s\n' "$*"; }
 export DEBIAN_FRONTEND=noninteractive
 
-. /etc/os-release
-echo "== $PRETTY_NAME, package: $KIND"
+echo "== $(. /etc/os-release && echo "$PRETTY_NAME"), package: $KIND"
 
 step "Checksums"
 case $KIND in
-  deb) PKG="sluice_${VERSION}_amd64.deb" ;;
-  tar) PKG="sluice-${VERSION}-linux-x64.tar.gz" ;;
+  deb) PKG="sluice_${SLUICE_VERSION}_amd64.deb" ;;
+  tar) PKG="sluice-${SLUICE_VERSION}-linux-x64.tar.gz" ;;
   *) echo "deb or tar" >&2; exit 2 ;;
 esac
 check "$PKG matches its .sha256" "cd '$DIST' && sha256sum -c '$PKG.sha256'"
@@ -29,7 +28,6 @@ check "$PKG matches its .sha256" "cd '$DIST' && sha256sum -c '$PKG.sha256'"
 step "Install"
 if [ "$KIND" = deb ]; then
   apt-get update -q
-  # The only package a clean image lacks for the test itself; Sluice's own dependencies come with the .deb.
   check "apt installs the .deb with its dependencies" "apt-get install -y -q '$DIST/$PKG' >&2"
 else
   if command -v apt-get >/dev/null; then apt-get update -q && apt-get install -y -q ca-certificates curl >&2; fi
@@ -45,7 +43,7 @@ check "sing-box" "test -x /opt/sluice/sing-box"
 check "the launcher has its capture rights" "getcap /opt/sluice/sluice | grep -q cap_net_admin"
 check "the menu entry" "test -f /usr/share/applications/sluice.desktop"
 OUT=$(sluice-cli --version 2>&1); echo "  sluice-cli --version: $OUT"
-check "sluice-cli --version prints $VERSION" "[[ '$OUT' == 'Sluice $VERSION'* ]]"
+check "sluice-cli --version prints $SLUICE_VERSION" "[[ '$OUT' == 'Sluice $SLUICE_VERSION'* ]]"
 check "sluice-cli --help" "sluice-cli --help"
 
 step "Remove"

@@ -393,3 +393,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   re-checks the socket under its lock before closing it. Test: `LinuxUdpTproxyNetnsTests`
   (`A_reply_racing_the_idle_sweep_still_arrives`). The README UDP line from the issue was already fixed by #204. The
   `scripts/get-sing-box.sh` resume fix is left out: that script is in the Core area.
+- sing-box download script (2026-12-01, #302, split out of #246): `scripts/get-sing-box.sh` skipped the download
+  whenever the file existed, so after an interrupted download it failed the SHA-256 check on every later run until the
+  file was deleted by hand. It now downloads unless the file already verifies, resuming a partial file (`curl -C -`),
+  and removes a complete file that fails the check so the next run starts over; a failed download says to run it again.

@@ -42,6 +42,9 @@ are **Unreleased** together with the coming version's section, with the install 
   Mint 20) can install it; before, it needed glibc 2.34 (#299).
 
 ### Fixed
+- Linux: a UDP reply that arrived just as Sluice tidied up idle sockets could be lost (the first reply after a pause
+  of about two minutes). `install.sh` now stops when sing-box can't be unpacked, and `install.sh --check` reports a
+  sing-box download placed next to it (#246).
 - An SSH tunnel with a wrong password is no longer shown as connected now and then: Sluice could read sing-box's
   output a moment before the failed login was reported (#297).
 - SSH tunnels no longer fill the log with "A background task failed and nothing handled it" errors when a

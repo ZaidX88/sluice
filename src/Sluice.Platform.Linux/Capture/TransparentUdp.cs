@@ -41,6 +41,10 @@ internal sealed partial class TransparentUdp : IDisposable
     private volatile bool _stopping;
     private int _sendErrorReported;
 
+    /// <summary>Tests only: runs in <see cref="SendToApp"/> between finding the reply socket and using it, where the
+    /// sweep may close it.</summary>
+    internal Action? AfterReplyLookup;
+
     public int Port { get; }
     /// <summary>Why there is no IPv6 socket (the system has no IPv6), or null.</summary>
     public string? Ipv6Problem { get; }
@@ -178,21 +182,27 @@ internal sealed partial class TransparentUdp : IDisposable
 
     /// <summary>
     /// Sends <paramref name="payload"/> to <paramref name="app"/> from <paramref name="from"/> (any address, through a
-    /// transparent socket bound to it, opened on first use and kept while it is used).
+    /// transparent socket bound to it, opened on first use and kept while it is used). When the idle sweep closes the
+    /// socket between finding and using it (the first reply of a flow that was idle), a new one is opened (#246).
     /// </summary>
     public unsafe void SendToApp(IPEndPoint from, IPEndPoint app, ReadOnlySpan<byte> payload)
     {
         if (_stopping || from.AddressFamily != app.AddressFamily) return;
-        var r = ReplyFor(from);
-        if (r is null) return;
         var to = Sockaddr(app);
-        lock (r)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            if (r.Closed) return;
-            Interlocked.Exchange(ref r.LastUsedTicks, DateTime.UtcNow.Ticks);
-            fixed (byte* p = payload)
+            var r = ReplyFor(from);
+            if (r is null) return;
+            AfterReplyLookup?.Invoke();
+            lock (r)
             {
-                if (sendto(r.Fd, p, payload.Length, 0, to, to.Length) < 0) ReportSendError(from, Marshal.GetLastPInvokeError());
+                if (r.Closed) continue;          // swept meanwhile, and out of _replies: the next lookup opens a new one
+                Interlocked.Exchange(ref r.LastUsedTicks, DateTime.UtcNow.Ticks);
+                fixed (byte* p = payload)
+                {
+                    if (sendto(r.Fd, p, payload.Length, 0, to, to.Length) < 0) ReportSendError(from, Marshal.GetLastPInvokeError());
+                }
+                return;
             }
         }
     }
@@ -202,6 +212,7 @@ internal sealed partial class TransparentUdp : IDisposable
         if (_replies.TryGetValue(from, out var r) && !r.Closed) return r;
         lock (_replies)
         {
+            if (_stopping) return null;          // Dispose has closed them all: open no new one
             if (_replies.TryGetValue(from, out r) && !r.Closed) return r;
             var family = from.AddressFamily == AddressFamily.InterNetworkV6 ? AF_INET6 : AF_INET;
             var fd = socket(family, SOCK_DGRAM | Libc.SOCK_CLOEXEC, 0);
@@ -232,7 +243,9 @@ internal sealed partial class TransparentUdp : IDisposable
             _onError($"Could not deliver a tunneled UDP reply from {from}: {Libc.Error(errno)}");
     }
 
-    /// <summary>Closes reply sockets unused for longer than <paramref name="idle"/>; returns how many.</summary>
+    /// <summary>Closes reply sockets unused for longer than <paramref name="idle"/>; returns how many. A socket is taken
+    /// out of the table and closed together, under its own lock, so a send either uses it first (and keeps it) or finds
+    /// it closed and opens a new one.</summary>
     public int SweepReplies(TimeSpan idle)
     {
         var cutoff = DateTime.UtcNow.Ticks - idle.Ticks;
@@ -240,11 +253,14 @@ internal sealed partial class TransparentUdp : IDisposable
         foreach (var (from, r) in _replies)
         {
             if (Interlocked.Read(ref r.LastUsedTicks) >= cutoff) continue;
-            lock (_replies)
+            lock (_replies)                      // always _replies, then the socket: SendToApp never holds both
+            lock (r)
             {
+                if (r.Closed || Interlocked.Read(ref r.LastUsedTicks) >= cutoff) continue;   // used meanwhile
                 if (!_replies.TryRemove(new KeyValuePair<IPEndPoint, ReplySocket>(from, r))) continue;
+                r.Closed = true;
+                Libc.close(r.Fd);
             }
-            Close(r);
             closed++;
         }
         return closed;

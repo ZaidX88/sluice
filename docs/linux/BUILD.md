@@ -64,9 +64,13 @@ The control file and maintainer scripts are in `packaging/linux/deb/`:
 
 Package layout and installer: `packaging/linux/` (`install.sh`, `uninstall.sh`, `sluice.desktop`, `README.txt`, and the
 launcher's source in `launcher/`). `package-linux.sh` compiles the launcher with the system C compiler (`cc`, or `$CC`)
-into `app/sluice`, after building and running its tests (`launcher/launcher-test.c`). It then reads the highest
-`GLIBC_` version the launcher needs (`objdump -T`, from binutils) and writes it into the packaged `install.sh` as
-`GLIBC_MIN` (#242), and into the `.deb`'s `libc6` dependency, so both always match the build machine's glibc.
+into `app/sluice`, after building and running its tests (`launcher/launcher-test.c`). It then writes the oldest glibc
+Sluice runs on into the packaged `install.sh` as `GLIBC_MIN` (#242) and into the `.deb`'s `libc6` dependency: the build
+machine's glibc (`getconf GNU_LIBC_VERSION`), or the highest `GLIBC_` version the launcher needs (`objdump -T`, from
+binutils) if that were higher (#299). The launcher alone can need far less (`GLIBC_2.4` when built on glibc 2.31), but
+the app's own imports need 2.30 (`getdents64`), and the build machine's glibc is the oldest the package is tested on.
+The release builds it in an `ubuntu:20.04` container (glibc 2.31, `release.yml`); a package built locally on a newer
+distribution requires that distribution's glibc.
 `install.sh`:
 - stops before changing anything on a glibc older than `GLIBC_MIN` (`getconf GNU_LIBC_VERSION`, else `ldd --version`),
   where the launcher couldn't start; it only warns when the version can't be told;

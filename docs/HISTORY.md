@@ -410,3 +410,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   prerouting. `NftRules` now writes its value, `-100`; test in `LinuxCaptureTests`.
 - Release 1.0.0 (2026-12-03): `<Version>` 1.0.0; CHANGELOG's [Unreleased] moved into the dated [1.0.0] section (one list
   per group, as `scripts/release-notes.sh` joins them), with the unsigned installer (#65) under Known limitations.
+- Release draft attaches only the packages (2026-12-03): the first tag push (v1.0.0) built and tested everything, but
+  the draft job downloaded every artifact of the run, the install tests' logs and profile included (#292), and
+  `gh release create` stopped on an empty `cli.err` ("Bad Content-Length"). It now downloads only `linux` and
+  `windows` and checks that `dist/` holds exactly the six package files, none empty. The tag was moved to this fix.

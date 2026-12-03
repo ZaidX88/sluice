@@ -414,3 +414,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   the draft job downloaded every artifact of the run, the install tests' logs and profile included (#292), and
   `gh release create` stopped on an empty `cli.err` ("Bad Content-Length"). It now downloads only `linux` and
   `windows` and checks that `dist/` holds exactly the six package files, none empty. The tag was moved to this fix.
+- Product website (2026-12-04, #309): a one-page site in `site/` (plain HTML/CSS, a little JS for the theme switch and
+  tabs, no build step), published to GitHub Pages by `.github/workflows/pages.yml` when `site/` changes on `main`.
+  Its screenshots come from `Sluice.Desktop --screenshot` (demo profile, `--theme light` / `dark`); facts from the
+  README, QUICKSTART and the install guides. Downloads point at the Releases page.

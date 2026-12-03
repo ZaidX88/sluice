@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sluice: rule-based tunnelling for Windows and Linux</title>
+  <meta name="description" content="Sluice sends each app's connections where you choose: direct, blocked, or through a tunnel (SSH, SOCKS, HTTP(S), VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC). Free software for Windows and Linux.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="Sluice">
+  <meta property="og:description" content="Rule-based tunnelling client for Windows and Linux. Apps need no proxy settings.">
+  <meta property="og:image" content="img/rules-light.png">
+  <link rel="icon" type="image/png" href="img/sluice.png">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Apply a theme chosen earlier before the page paints (falls back to the system theme).
+    try { var t = localStorage.getItem("sluice-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="#">
+        <img src="img/sluice.png" alt="" width="28" height="28">
+        <span>sluice</span>
+      </a>
+      <nav class="nav" aria-label="Sections">
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#download">Download</a>
+        <a href="#docs">Docs</a>
+      </nav>
+      <div class="top-actions">
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch between light and dark">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
+        <a class="icon-btn" href="https://github.com/ZaidX88/sluice" aria-label="Sluice on GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.3 18.3 4.6 18.3 4.6c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero wrap">
+      <p class="eyebrow">Windows · Linux · free software</p>
+      <h1>Send every app<br>where it belongs.</h1>
+      <p class="lede">
+        Sluice captures other applications' connections and decides, per application, host and port, whether each one goes
+        <strong>direct</strong>, gets <strong>blocked</strong>, or flows through a <strong>tunnel</strong> or a chain of tunnels.
+        Apps need no proxy settings.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases">Download</a>
+        <a class="btn" href="https://github.com/ZaidX88/sluice">View on GitHub</a>
+      </div>
+      <p class="small muted">Windows 10 (1809+) and 11, x64 · Linux x86-64 (Ubuntu, Debian, Fedora, Arch, openSUSE…) · GPL-3.0</p>
+
+      <figure class="shot hero-shot">
+        <img class="for-light" src="img/rules-light.png" width="1233" height="775" alt="Sluice's Rules page: browsers go through a SOCKS5 tunnel, work sites through an HTTPS tunnel, trackers are blocked, everything else goes direct.">
+        <img class="for-dark" src="img/rules-dark.png" width="1233" height="775" alt="Sluice's Rules page in the dark theme.">
+      </figure>
+    </section>
+
+    <!-- Routes -->
+    <section class="routes wrap" aria-label="Three routes">
+      <div class="route">
+        <span class="tag">Direct</span>
+        <p>Goes out as usual, untouched.</p>
+      </div>
+      <div class="route">
+        <span class="tag danger">Block</span>
+        <p>Never leaves the machine: trackers, ads, an app you don't trust.</p>
+      </div>
+      <div class="route">
+        <span class="tag solid">Tunnel</span>
+        <p>Through SSH, SOCKS, HTTP(S), VLESS, VMess, Trojan, Shadowsocks, Hysteria2 or TUIC, or a chain of them.</p>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section wrap">
+      <h2>What it does</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Capture without app support</h3>
+          <p>WinDivert on Windows, nftables + NFQUEUE on Linux. Any app is routed by your rules, with no proxy setting of its own. Apps can also use Sluice's local SOCKS5 server instead.</p>
+        </article>
+        <article class="card">
+          <h3>Hostnames reach the tunnel</h3>
+          <p>A built-in fake-DNS server keeps names intact, so rules like <code>*.example.com</code> work and DNS doesn't leak.</p>
+        </article>
+        <article class="card">
+          <h3>Every common tunnel type</h3>
+          <p>SSH (direct, HTTP-payload and TLS/SNI modes), SOCKS4/5 and HTTP(S), plus, through the sing-box helper, Shadowsocks (incl. 2022), VMess, VLESS (REALITY/Vision), Trojan, Hysteria2 and TUIC over TCP, WebSocket, gRPC or HTTP transports.</p>
+        </article>
+        <article class="card">
+          <h3>Share links and subscriptions</h3>
+          <p>Paste <code>vless://</code>, <code>vmess://</code>, <code>ss://</code>, <code>trojan://</code>, <code>hysteria2://</code>, <code>tuic://</code>, <code>ssh://</code>… or the subscription URL your provider gave you.</p>
+        </article>
+        <article class="card">
+          <h3>Tunnel health</h3>
+          <p>Checks, automatic reconnect, idle stop, restart on network change, and notifications when a tunnel connects, drops or gives up.</p>
+        </article>
+        <article class="card">
+          <h3>UDP too</h3>
+          <p>Calls, games and QUIC go through tunnels that carry UDP: SOCKS5 and the sing-box protocols.</p>
+        </article>
+        <article class="card">
+          <h3>Profiles</h3>
+          <p>Each setup is a <code>.sluice</code> file (JSON), with optional password encryption. Switch between them in one click.</p>
+        </article>
+        <article class="card">
+          <h3>Desktop app and command line</h3>
+          <p>One app for both systems, light and dark, with a tray icon. On headless machines, <code>sluice-cli</code> runs the same engine without a window.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Screenshots -->
+    <section id="screenshots" class="section wrap">
+      <h2>A look inside</h2>
+      <p class="muted">Shown in the site's theme. Switch it with the <span aria-hidden="true">☀/☾</span> button at the top to see the other one.</p>
+      <div class="tabs" role="tablist" aria-label="Screenshots" data-tabs="shots">
+        <button role="tab" type="button" aria-selected="true" aria-controls="shot-rules" id="tab-rules">Rules</button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="shot-connections" id="tab-connections">Connections</button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="shot-tunnels" id="tab-tunnels">Tunnels</button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="shot-statistics" id="tab-statistics">Statistics</button>
+      </div>
+      <figure class="shot panel" role="tabpanel" id="shot-rules" aria-labelledby="tab-rules">
+        <img class="for-light" loading="lazy" src="img/rules-light.png" width="1233" height="775" alt="Rules, checked from top to bottom; the first matching rule decides.">
+        <img class="for-dark" loading="lazy" src="img/rules-dark.png" width="1233" height="775" alt="Rules, dark theme.">
+        <figcaption>Rules are checked from top to bottom; the first one that matches decides. <strong>Default</strong> catches everything else.</figcaption>
+      </figure>
+      <figure class="shot panel" role="tabpanel" id="shot-connections" aria-labelledby="tab-connections">
+        <img class="for-light" loading="lazy" src="img/connections-light.png" width="1233" height="775" alt="Connections: live connections with the rule that matched and their route.">
+        <img class="for-dark" loading="lazy" src="img/connections-dark.png" width="1233" height="775" alt="Connections, dark theme.">
+        <figcaption>Every connection shows its application, target, route and the rule that matched.</figcaption>
+      </figure>
+      <figure class="shot panel" role="tabpanel" id="shot-tunnels" aria-labelledby="tab-tunnels">
+        <img class="for-light" loading="lazy" src="img/tunnels-light.png" width="1233" height="775" alt="Tunnels: a list of tunnels with a check result explaining why one failed.">
+        <img class="for-dark" loading="lazy" src="img/tunnels-dark.png" width="1233" height="775" alt="Tunnels, dark theme.">
+        <figcaption><strong>Check</strong> tests a tunnel step by step and says what went wrong.</figcaption>
+      </figure>
+      <figure class="shot panel" role="tabpanel" id="shot-statistics" aria-labelledby="tab-statistics">
+        <img class="for-light" loading="lazy" src="img/statistics-light.png" width="1233" height="775" alt="Statistics: traffic totals by application.">
+        <img class="for-dark" loading="lazy" src="img/statistics-dark.png" width="1233" height="775" alt="Statistics, dark theme.">
+        <figcaption>Traffic totals by application, target or rule.</figcaption>
+      </figure>
+    </section>
+
+    <!-- Download -->
+    <section id="download" class="section wrap">
+      <h2>Download</h2>
+      <p class="muted">All packages are on the <a href="https://github.com/ZaidX88/sluice/releases">GitHub Releases page</a>, each with a <code>.sha256</code> checksum.</p>
+      <div class="grid three">
+        <article class="card dl">
+          <h3>Windows</h3>
+          <p class="file"><code>Sluice-Setup-&lt;version&gt;-x64.exe</code></p>
+          <p>Windows 10 (1809+) or 11, 64-bit. Everything included, .NET too.</p>
+          <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases">Get the installer</a>
+        </article>
+        <article class="card dl">
+          <h3>Ubuntu 24.04 or later</h3>
+          <p class="file"><code>sluice_&lt;version&gt;_amd64.deb</code></p>
+          <p>apt installs the .NET runtime and everything else from Ubuntu's archive.</p>
+          <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases">Get the .deb</a>
+        </article>
+        <article class="card dl">
+          <h3>Debian and other Linux</h3>
+          <p class="file"><code>sluice-&lt;version&gt;-linux-x64.tar.gz</code></p>
+          <p>Debian, older Ubuntu, Fedora, Arch, openSUSE… Its installer adds what your system is missing.</p>
+          <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases">Get the tar.gz</a>
+        </article>
+      </div>
+    </section>
+
+    <!-- Install -->
+    <section id="install" class="section wrap">
+      <h2>Install</h2>
+      <div class="tabs" role="tablist" aria-label="Install steps" data-tabs="install">
+        <button role="tab" type="button" aria-selected="true" aria-controls="inst-win" id="tab-win">Windows</button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="inst-deb" id="tab-deb">Ubuntu 24.04+</button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="inst-tar" id="tab-tar">Debian &amp; other Linux</button>
+      </div>
+
+      <div class="panel card steps" role="tabpanel" id="inst-win" aria-labelledby="tab-win">
+        <ol>
+          <li>Run <code>Sluice-Setup-&lt;version&gt;-x64.exe</code> and follow the wizard.
+            <p class="note">Version 1.0.0 isn't code-signed yet, so Windows SmartScreen may warn that it "prevented an unrecognized app from starting". Choose <strong>More info → Run anyway</strong> if you trust where you got it from.</p>
+          </li>
+          <li>Setup installs Sluice, its command line, the WinDivert driver and the sing-box helper, adds it to the Start Menu and allows it through Windows Firewall.</li>
+          <li>Open <strong>Sluice</strong> from the Start Menu. Capturing other apps' traffic needs administrator rights: <strong>Run as administrator</strong>, or press <strong>Restart as administrator</strong> in the banner.</li>
+        </ol>
+        <p class="small muted">Check the download (optional), in PowerShell:</p>
+        <pre><code>(Get-FileHash .\Sluice-Setup-&lt;version&gt;-x64.exe -Algorithm SHA256).Hash.ToLower()
+Get-Content .\Sluice-Setup-&lt;version&gt;-x64.exe.sha256</code></pre>
+        <p class="small"><a href="https://github.com/ZaidX88/sluice/blob/main/docs/windows/INSTALL.md">Full Windows guide: silent install, uninstall, troubleshooting →</a></p>
+      </div>
+
+      <div class="panel card steps" role="tabpanel" id="inst-deb" aria-labelledby="tab-deb">
+        <ol>
+          <li>Install the package with apt, with the <code>./</code> (not <code>dpkg -i</code>, which doesn't install the .NET runtime):
+            <pre><code>sudo apt install ./sluice_&lt;version&gt;_amd64.deb</code></pre>
+            Or open the file in <strong>App Center</strong>.
+          </li>
+          <li>apt adds the .NET 10 runtime, nftables and the rest from Ubuntu's archive; sing-box is in the package. Sluice gets its capture rights, so it doesn't run as root.</li>
+          <li>Open <strong>Sluice</strong> from the applications menu, or run <code>sluice</code>.</li>
+        </ol>
+        <p class="small muted">Ubuntu 24.04 LTS is the lowest release: it's the first with <code>dotnet-runtime-10.0</code> in its archive. On Ubuntu 22.04 and Debian, use the tar.gz.</p>
+        <p class="small"><a href="https://github.com/ZaidX88/sluice/blob/main/docs/linux/INSTALL.md#ubuntu-2404-or-later-the-deb">Full guide: updating, uninstalling →</a></p>
+      </div>
+
+      <div class="panel card steps" role="tabpanel" id="inst-tar" aria-labelledby="tab-tar">
+        <ol>
+          <li>Unpack it and run the installer:
+            <pre><code>tar -xzf sluice-&lt;version&gt;-linux-x64.tar.gz
+cd sluice-linux-x64
+sudo ./install.sh</code></pre>
+          </li>
+          <li>It installs what's missing with apt, dnf, pacman or zypper (.NET 10, nftables, libcap…), downloads sing-box and checks its SHA-256, puts Sluice in <code>/opt/sluice</code> and adds the <code>sluice</code> and <code>sluice-cli</code> commands and a menu entry. It ends with <code>Done.</code></li>
+          <li>Open <strong>Sluice</strong> from the applications menu, or run <code>sluice</code>. No root needed.</li>
+        </ol>
+        <p class="small muted">Needs a 64-bit Intel/AMD PC with glibc 2.31 or later (Ubuntu 20.04, Debian 12, Fedora 35, RHEL 9 and later) and X11 or Wayland. <code>./install.sh --check</code> shows what's missing without changing anything.</p>
+        <p class="small"><a href="https://github.com/ZaidX88/sluice/blob/main/docs/linux/INSTALL.md">Full Linux guide: offline install, uninstall, troubleshooting →</a></p>
+      </div>
+    </section>
+
+    <!-- Quick start -->
+    <section id="start" class="section wrap">
+      <h2>Five minutes to your first tunnelled app</h2>
+      <ol class="flow">
+        <li>
+          <h3>Add your tunnel</h3>
+          <p>In <strong>Tunnels</strong>, <strong>Import</strong> a share link or subscription URL, or <strong>Add tunnel</strong> by hand. Press <strong>Check</strong>: all three steps should get a ✓.</p>
+        </li>
+        <li>
+          <h3>Choose what goes through it</h3>
+          <p>In <strong>Rules</strong>, add a rule for an app (<code>firefox</code>, <code>firefox.exe</code>), for sites (<code>*.example.com</code>), or set <strong>Default</strong> to the tunnel to send everything.</p>
+        </li>
+        <li>
+          <h3>Start capturing</h3>
+          <p>Press the <strong>play button</strong>. <strong>Connections</strong> shows each connection with the rule that matched; press it again to stop.</p>
+        </li>
+        <li>
+          <h3>Keep several setups</h3>
+          <p>The profile menu at the top right switches profiles at once and imports <code>.sluice</code> files.</p>
+        </li>
+      </ol>
+      <p><a href="https://github.com/ZaidX88/sluice/blob/main/docs/QUICKSTART.md">Read the quick start →</a></p>
+    </section>
+
+    <!-- Docs -->
+    <section id="docs" class="section wrap">
+      <h2>Documentation</h2>
+      <ul class="links">
+        <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/QUICKSTART.md"><strong>Quick start</strong><span>Install, add a tunnel, add rules, start.</span></a></li>
+        <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/windows/INSTALL.md"><strong>Windows install</strong><span>Requirements, SmartScreen, uninstall, troubleshooting.</span></a></li>
+        <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/linux/INSTALL.md"><strong>Linux install</strong><span>The .deb and the tar.gz, command line, troubleshooting.</span></a></li>
+        <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/STATUS.md"><strong>Status</strong><span>What works on each platform, and what doesn't yet.</span></a></li>
+        <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/ARCHITECTURE.md"><strong>Architecture</strong><span>How one codebase serves Windows and Linux.</span></a></li>
+        <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/CONTRIBUTING.md"><strong>Contributing</strong><span>Areas, issues, building and testing.</span></a></li>
+        <li><a href="https://github.com/ZaidX88/sluice/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What changed in each release.</span></a></li>
+        <li><a href="https://github.com/ZaidX88/sluice"><strong>Source code</strong><span>github.com/ZaidX88/sluice</span></a></li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <p>Sluice is free software under the <a href="https://github.com/ZaidX88/sluice/blob/main/LICENSE">GNU GPL v3</a>.
+        Bundled components and their licences: <a href="https://github.com/ZaidX88/sluice/blob/main/THIRD-PARTY-NOTICES.md">third-party notices</a>.</p>
+      <p class="muted"><a href="https://github.com/ZaidX88/sluice/issues">Report a problem</a> · <a href="https://github.com/ZaidX88/sluice/blob/main/.github/SECURITY.md">Security</a></p>
+    </div>
+  </footer>
+
+  <script src="site.js" defer></script>
+</body>
+</html>

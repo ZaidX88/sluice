@@ -66,6 +66,8 @@ internal static class NftRules
                 }
             """;
         // "table …" + "delete table …" first removes a table left behind by a crash (and does not fail when there is none).
+        // to_sluice's priority is -100, the value nft calls "dstnat": older nft (Ubuntu 20.04's 0.9.3) accepts that name
+        // only on the prerouting hook and rejects the whole ruleset ("invalid priority expression value") (#299).
         return $$"""
             table inet {{Table}}
             delete table inet {{Table}}
@@ -77,7 +79,7 @@ internal static class NftRules
                     meta l4proto tcp tcp flags & (fin | syn | rst | ack) == syn ct state new queue num {{N(s.Queue)}} bypass{{udp}}
                 }
                 chain to_sluice {
-                    type nat hook output priority dstnat; policy accept;
+                    type nat hook output priority -100; policy accept;
                     meta skgid {{N(s.Gid)}} return
                     meta mark {{N(s.Mark)}} meta l4proto tcp redirect to :{{N(s.RelayPort)}}{{dns}}
                 }{{refuse}}{{takeUdp}}

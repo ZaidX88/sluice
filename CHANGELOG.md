@@ -38,6 +38,8 @@ are **Unreleased** together with the coming version's section, with the install 
   a profile saved that way is saved with basic encryption from now on (#150).
 - Website names are looked up through the tunnel by default, so a new install doesn't leak DNS. Settings and
   profiles you already have keep their choice, and "On this PC" is still in Settings → Privacy (#167).
+- Linux: the tar.gz now runs on glibc 2.31 and later, so Ubuntu 20.04 and the distributions built on it (Linux Lite 5,
+  Mint 20) can install it; before, it needed glibc 2.34 (#299).
 
 ### Fixed
 - Linux: a UDP reply that arrived just as Sluice tidied up idle sockets could be lost (the first reply after a pause

@@ -93,8 +93,8 @@ They follow the same model:
                                                                                          │
             LinuxCapture.Decide (4 worker threads) ── TCP: DecideTcp → accept with mark 0x5C1CE or 0x5C1CF, or plain accept
                                                    └─ UDP: DecideUdp → accept, drop, or accept with mark 0x5C1D0 (cached 30 s)
-  nftables  to_sluice (nat output, dstnat) ── mark 0x5C1CE ──▶ redirect to relay port
-                                           └─ UDP/53 ─────────▶ redirect to LinuxDnsServer port
+  nftables  to_sluice (nat output, -100) ── mark 0x5C1CE ──▶ redirect to relay port
+                                         └─ UDP/53 ─────────▶ redirect to LinuxDnsServer port
   nftables  refuse (filter output) ── mark 0x5C1CF ──▶ reject with tcp reset
   nftables  udp_mark (route output) ── mark 0x5C1D0 → ct mark (first packet); ct mark → mark (later packets, rerouted)
   ip rule   fwmark 0x5C1D0 lookup 1473 ── table 1473: local default dev lo ──▶ back in through lo

@@ -150,7 +150,7 @@ public class LinuxConntrackTests
         Run("nft", "-f -", $$"""
             table ip t {
                 chain out {
-                    type nat hook output priority dstnat; policy accept;
+                    type nat hook output priority -100; policy accept;
                     ip daddr 192.0.2.0/24 tcp dport 80 redirect to :{{relay.Port}}
                 }
             }

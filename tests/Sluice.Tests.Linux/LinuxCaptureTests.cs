@@ -126,6 +126,9 @@ public class LinuxCaptureTests
         Assert.Contains("udp dport != 53 ct state new queue num 1473 bypass", r);
         Assert.Contains("meta mark 377294 meta l4proto tcp redirect to :41000", r);
         Assert.Contains("udp dport 53 redirect to :42000", r);
+        // A number, not "dstnat": nft 0.9.3 (Ubuntu 20.04) accepts that name only on prerouting (#299).
+        Assert.Contains("type nat hook output priority -100; policy accept;", r);
+        Assert.DoesNotContain("dstnat", r);
 
         var noUdp = NftRules.Build(new NftRules.Settings(1473, 1, 2, 41000, null, QueueUdp: false));
         Assert.DoesNotContain("udp", noUdp);

@@ -397,3 +397,14 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   whenever the file existed, so after an interrupted download it failed the SHA-256 check on every later run until the
   file was deleted by hand. It now downloads unless the file already verifies, resuming a partial file (`curl -C -`),
   and removes a complete file that fails the check so the next run starts over; a failed download says to run it again.
+- glibc 2.31 (2026-12-01, #299, part of #294): the release's Linux job packages inside an `ubuntu:20.04` container
+  (with a `cc` wrapper that drops gcc's built-in `_FORTIFY_SOURCE`, which `-D_FORTIFY_SOURCE=3` redefined under
+  `-Werror`). Built there, the launcher's highest symbol version is only `GLIBC_2.4`, so `package-linux.sh` no longer
+  takes the minimum from the launcher alone: it writes the build system's glibc (2.31) into `install.sh`'s
+  `GLIBC_MIN` and the `.deb`'s `libc6` dependency, or the launcher's version if that were higher; the app itself needs
+  2.30 for `getdents64` in `Native/Libc.cs`. The install test adds the tar.gz on `ubuntu:20.04`, and `debian:10`
+  (glibc 2.28), where `install.sh` must refuse and change nothing (`tar-refused`). `debian:11` was left out: its
+  security archive no longer serves the image's packages, so `install.sh` can't install its dependencies there.
+  Tested on Linux Lite 5.8 (Ubuntu 20.04, nftables 0.9.3), capture didn't start: nft rejected the `to_sluice` chain's
+  `priority dstnat` ("invalid priority expression value in this context"), a name that nft version accepts only on
+  prerouting. `NftRules` now writes its value, `-100`; test in `LinuxCaptureTests`.

@@ -249,10 +249,26 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # Only the packages: the install tests keep their logs and profile as artifacts too, which must not be attached.
       - uses: actions/download-artifact@v4
         with:
+          name: linux
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - name: Check the files to attach
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          expected=$(for f in "sluice-$VERSION-linux-x64.tar.gz" "sluice_${VERSION}_amd64.deb" "Sluice-Setup-$VERSION-x64.exe"; do
+            echo "$f"; echo "$f.sha256"; done | sort)
+          actual=$(cd dist && ls | sort)
+          [ "$actual" = "$expected" ] || { echo "dist/ isn't exactly the six package files:"; diff <(echo "$expected") <(echo "$actual"); exit 1; }
+          find dist -type f -empty | grep . && { echo "empty file in dist/"; exit 1; } || true
       - name: Release notes from CHANGELOG.md
         env:
           VERSION: ${{ needs.version.outputs.version }}

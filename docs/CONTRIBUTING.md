@@ -282,7 +282,7 @@ the repository**:
 
 ## Releases
 
-- **One version for every build**, in one place: `<Version>` in `Directory.Build.props` (now `1.0.0-dev`). .NET puts
+- **One version for every build**, in one place: `<Version>` in `Directory.Build.props` (now `1.0.0`). .NET puts
   it into every assembly with the commit it was built from; `SluiceVersion` (`src/Sluice.Core/SluiceVersion.cs`) shows
   it as `1.0.0-rc.1+abc1234`. `Sluice.Cli --version` prints it, and every log file starts with
   `Sluice <version> on <system>`, so a bug report says which build it came from.

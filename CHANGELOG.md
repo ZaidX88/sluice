@@ -12,7 +12,50 @@ are **Unreleased** together with the coming version's section, with the install 
 
 ## [Unreleased]
 
+<!-- Add a line under one of these headings; create the heading if it isn't here yet:
 ### Added
+### Changed
+### Fixed
+### Removed
+### Security
+-->
+
+## [1.0.0] - 2026-12-03
+
+The first release. Sluice captures other applications' connections and decides, per application, host and port,
+whether each one goes direct, gets blocked, or goes through a tunnel or a chain of tunnels. Apps need no proxy
+settings.
+
+### Added
+
+- **Capture on Windows and Linux** without any support from the apps: WinDivert on Windows, nftables and NFQUEUE on
+  Linux. Apps can also use Sluice's local SOCKS5 server instead.
+- **Rules** by application, host (with wildcards such as `*.example.com`), IP range and port, sending each connection
+  direct, blocking it, or sending it through a tunnel or a chain of tunnels.
+- **Tunnels:** SSH (direct, HTTP-payload and TLS/SNI modes), SOCKS4/5 and HTTP(S), and through the sing-box helper
+  Shadowsocks (including 2022), VMess, VLESS (including REALITY and Vision), Trojan, Hysteria2 and TUIC, over TCP,
+  WebSocket, gRPC, HTTP or HTTPUpgrade transports.
+- **Share links and subscriptions:** `vless://`, `vmess://`, `ss://`, `trojan://`, `hysteria2://`, `tuic://`,
+  `ssh://` and others.
+- **Hostnames reach the tunnel:** a built-in fake-DNS server keeps names intact for the tunnel, so name rules work and
+  DNS doesn't leak. IPv6 is refused through tunnels that can't reach it, so apps fall back to IPv4 (#30, #31).
+- **Tunnel health:** checks, automatic reconnect, restart after a network change, idle stop, and notifications.
+- **Profiles:** Sluice's own `.sluice` files (JSON, with optional password encryption).
+- **Desktop app** for Windows and Linux: light and dark themes, a tray icon, a statistics page, and a banner that says
+  what capture needs and offers to get it (#70).
+- **Command line** (`sluice-cli` on Linux, `Sluice.Cli` on Windows) for machines without a desktop.
+- **A log file** on by default, with the last 7 days kept and a choice of detail in Settings (#40, #39).
+- **Linux:** a package with `install.sh`, which installs what Sluice needs (.NET, nftables and the rest). It gives the
+  capture rights to a small launcher, so Sluice captures without running as root. A copy run without the installer can
+  get the same rights from the app, and Sluice can start at login (#69).
+- **Linux, Ubuntu 24.04 LTS or later:** a `.deb` package, installed with
+  `sudo apt install ./sluice_<version>_amd64.deb` (or by opening it in App Center). apt brings in .NET and the rest
+  from Ubuntu's own archive, and sing-box is in the package, so nothing is downloaded from GitHub.
+  `sudo apt remove sluice` removes it with its capture rights. Ubuntu 24.04 is the lowest release, the first with
+  .NET 10 in its archive; Debian and Ubuntu 22.04 or older use the tar.gz with `install.sh` (#67).
+- **Windows:** an installer (`Sluice-Setup-<version>-x64.exe`) with everything Sluice needs, .NET included, so it
+  installs offline: Start Menu shortcut, firewall rules, and a clean uninstall (#64). Run Sluice as administrator for
+  capture.
 - Linux: UDP goes through tunnels that carry it (SOCKS5 and the sing-box protocols), so QUIC, calls and games work
   through them instead of being blocked. Apps with a Direct rule can also use UDP to names looked up through the
   tunnel (#60).
@@ -24,6 +67,7 @@ are **Unreleased** together with the coming version's section, with the install 
   GitHub. It never downloads or installs anything itself; turn it off in Settings → General (#198).
 
 ### Changed
+
 - Linux: Sluice's windows have their own title bar and border in the app's theme, like on Windows, instead of the
   desktop's (#84).
 - Name resolution, connection and UDP settings now belong to Sluice on this PC, not to each profile, so opening
@@ -42,6 +86,7 @@ are **Unreleased** together with the coming version's section, with the install 
   Mint 20) can install it; before, it needed glibc 2.34 (#299).
 
 ### Fixed
+
 - Linux: a UDP reply that arrived just as Sluice tidied up idle sockets could be lost (the first reply after a pause
   of about two minutes). `install.sh` now stops when sing-box can't be unpacked, and `install.sh --check` reports a
   sing-box download placed next to it (#246).
@@ -104,54 +149,8 @@ are **Unreleased** together with the coming version's section, with the install 
 - Linux: notifications show Sluice's icon instead of a generic VPN icon when Sluice was installed with install.sh
   (#178).
 
-<!-- Add a line under one of these headings; create the heading if it isn't here yet:
-### Added
-### Changed
-### Fixed
-### Removed
-### Security
--->
-
-## [1.0.0] - not released yet
-
-The first release. Sluice captures other applications' connections and decides, per application, host and port,
-whether each one goes direct, gets blocked, or goes through a tunnel or a chain of tunnels. Apps need no proxy
-settings.
-
-### Added
-
-- **Capture on Windows and Linux** without any support from the apps: WinDivert on Windows, nftables and NFQUEUE on
-  Linux. Apps can also use Sluice's local SOCKS5 server instead.
-- **Rules** by application, host (with wildcards such as `*.example.com`), IP range and port, sending each connection
-  direct, blocking it, or sending it through a tunnel or a chain of tunnels.
-- **Tunnels:** SSH (direct, HTTP-payload and TLS/SNI modes), SOCKS4/5 and HTTP(S), and through the sing-box helper
-  Shadowsocks (including 2022), VMess, VLESS (including REALITY and Vision), Trojan, Hysteria2 and TUIC, over TCP,
-  WebSocket, gRPC, HTTP or HTTPUpgrade transports.
-- **Share links and subscriptions:** `vless://`, `vmess://`, `ss://`, `trojan://`, `hysteria2://`, `tuic://`,
-  `ssh://` and others.
-- **Hostnames reach the tunnel:** a built-in fake-DNS server keeps names intact for the tunnel, so name rules work and
-  DNS doesn't leak. IPv6 is refused through tunnels that can't reach it, so apps fall back to IPv4 (#30, #31).
-- **Tunnel health:** checks, automatic reconnect, restart after a network change, idle stop, and notifications.
-- **Profiles:** Sluice's own `.sluice` files (JSON, with optional password encryption).
-- **Desktop app** for Windows and Linux: light and dark themes, a tray icon, a statistics page, and a banner that says
-  what capture needs and offers to get it (#70).
-- **Command line** (`sluice-cli` on Linux, `Sluice.Cli` on Windows) for machines without a desktop.
-- **A log file** on by default, with the last 7 days kept and a choice of detail in Settings (#40, #39).
-- **Linux:** a package with `install.sh`, which installs what Sluice needs (.NET, nftables and the rest). It gives the
-  capture rights to a small launcher, so Sluice captures without running as root. A copy run without the installer can
-  get the same rights from the app, and Sluice can start at login (#69).
-- **Linux, Ubuntu 24.04 LTS or later:** a `.deb` package, installed with
-  `sudo apt install ./sluice_<version>_amd64.deb` (or by opening it in App Center). apt brings in .NET and the rest
-  from Ubuntu's own archive, and sing-box is in the package, so nothing is downloaded from GitHub.
-  `sudo apt remove sluice` removes it with its capture rights. Ubuntu 24.04 is the lowest release, the first with
-  .NET 10 in its archive; Debian and Ubuntu 22.04 or older use the tar.gz with `install.sh` (#67).
-- **Windows:** an installer (`Sluice-Setup-<version>-x64.exe`) with everything Sluice needs, .NET included, so it
-  installs offline: Start Menu shortcut, firewall rules, and a clean uninstall (#64). Run Sluice as administrator for
-  capture.
-
 ### Known limitations
 
-<!-- At release time: keep only what is still true, and add anything else still open. -->
 - **UDP needs a tunnel that carries it:** SOCKS5 and the sing-box protocols do; SSH, SOCKS4 and HTTP(S) tunnels
   don't, so apps' UDP through them is blocked and falls back to TCP where it can. On Linux, UDP through tunnels also
   needs the kernel's tproxy support (#60).
@@ -163,4 +162,5 @@ settings.
 - **Linux capture rights belong to the launcher:** start Sluice as `sluice`, `sluice-cli` or from the menu. Started
   directly as `Sluice.Desktop`, it can't capture.
 - **Linux file dialogs:** with capture rights, Sluice uses Avalonia's own file dialog instead of the desktop's (#126).
-- **Windows:** capture needs Sluice to run as administrator. <!-- The package isn't signed yet (#65), if still true. -->
+- **Windows:** capture needs Sluice to run as administrator. The installer isn't signed yet, so SmartScreen may warn
+  when you run it (#65).

@@ -408,3 +408,5 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   Tested on Linux Lite 5.8 (Ubuntu 20.04, nftables 0.9.3), capture didn't start: nft rejected the `to_sluice` chain's
   `priority dstnat` ("invalid priority expression value in this context"), a name that nft version accepts only on
   prerouting. `NftRules` now writes its value, `-100`; test in `LinuxCaptureTests`.
+- Release 1.0.0 (2026-12-03): `<Version>` 1.0.0; CHANGELOG's [Unreleased] moved into the dated [1.0.0] section (one list
+  per group, as `scripts/release-notes.sh` joins them), with the unsigned installer (#65) under Known limitations.

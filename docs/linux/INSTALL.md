@@ -55,9 +55,11 @@ The rest of this guide is the tar.gz.
 
 - **A 64-bit Intel/AMD PC** (x86-64). ARM computers (Raspberry Pi, ARM laptops) are not supported by this package, and
   there is no plan to release an ARM64 build for now.
-- **glibc 2.34 or later**: Debian 12, Ubuntu 22.04, RHEL/Alma/Rocky 9, Fedora 35 and later.
-  Older systems (Debian 11, Ubuntu 20.04, RHEL 8) can't run Sluice; `install.sh` stops there before changing
-  anything. Check yours with `ldd --version`.
+- **glibc 2.31 or later**: Ubuntu 20.04 and the distributions built on it (Linux Mint 20, Linux Lite 5.x, Zorin 16),
+  Debian 12, RHEL/Alma/Rocky 9, Fedora 35 and later. On Ubuntu 20.04, .NET 10 comes from Microsoft's installer
+  script, as there is no package for it there. Debian 11 has glibc 2.31 too and isn't refused, but it isn't tested.
+  Older systems (Debian 10, RHEL 8) can't run Sluice; `install.sh` stops there before changing anything. Check yours
+  with `ldd --version`.
 - **A desktop with X11 or Wayland.** On Wayland, Sluice runs through XWayland, which is installed by default on
   GNOME, KDE and most other desktops.
 - **A distribution with apt, dnf, pacman or zypper** (Debian, Ubuntu, Mint, Pop!_OS, Fedora, RHEL-likes, Arch,

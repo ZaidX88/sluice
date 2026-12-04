@@ -1,4 +1,4 @@
-// Sluice site: light/dark switch and tabs. Without JavaScript the page still shows every panel.
+// Sluice site: light/dark switch, tabs and visit counts. Without JavaScript the page still shows every panel.
 (function () {
   var root = document.documentElement;
   root.classList.add("js");
@@ -37,5 +37,25 @@
       });
     });
     select(tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tabs[0], false);
+  });
+
+  // Visit counts (#311): GoatCounter, no cookies, nothing stored in the browser. Sends the page view, the referrer and
+  // clicks on the download links (data-count="<event name>"). Only the published site counts; a local preview logs.
+  var COUNT_URL = "https://sluice.goatcounter.com/count";
+  var counting = location.hostname === "zaidx88.github.io";
+  function count(params) {
+    params.rnd = Math.random().toString(36).slice(2);
+    var url = COUNT_URL + "?" + Object.keys(params).map(function (k) {
+      return k + "=" + encodeURIComponent(params[k]);
+    }).join("&");
+    if (!counting) { if (window.console) console.log("count (not sent from " + location.host + "):", url); return; }
+    if (!(navigator.sendBeacon && navigator.sendBeacon(url))) new Image().src = url;
+  }
+  count({ p: location.pathname, t: document.title, r: document.referrer, q: location.search, s: screen.width });
+  document.querySelectorAll("[data-count]").forEach(function (link) {
+    link.addEventListener("click", function () {
+      var name = link.getAttribute("data-count");
+      count({ p: name, t: name, e: "true" });
+    });
   });
 })();

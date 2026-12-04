@@ -421,3 +421,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
 - Website visit counts (2026-12-04, #311): GoatCounter (`sluice.goatcounter.com`, no cookies) counts page views,
   referrers and clicks on the download links (`data-count` events). `site/site.js` sends the hits itself, so the site
   still loads no third-party script; a local preview only logs them. A footer line says so.
+- Board sync survives the auto-add race (2026-12-04, #313): when a pull request has just opened, the board's own
+  auto-add can win the race and `addProjectV2ItemById` then fails with "Content already exists in this project"
+  instead of returning the item, which failed the `sync` check (PR #312). `.github/scripts/project-status.sh` now looks
+  the item up through the content's `projectItems` (a few tries, as it can take a moment to show) and sets the Status.

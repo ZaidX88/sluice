@@ -31,11 +31,53 @@ if [ -z "$option_id" ]; then
   exit 1
 fi
 
-# Adding an item that is already on the board returns the existing item.
-item_id=$(gh api graphql -f query='
-  mutation($project: ID!, $content: ID!) {
-    addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
-  }' -f project="$project_id" -f content="$content_id" --jq '.data.addProjectV2ItemById.item.id')
+# The board item of the content, if it has one (empty otherwise).
+find_item() {
+  gh api graphql -f query='
+    query($content: ID!) {
+      node(id: $content) {
+        ... on Issue { projectItems(first: 50) { nodes { id project { id } } } }
+        ... on PullRequest { projectItems(first: 50) { nodes { id project { id } } } }
+      }
+    }' -f content="$content_id" \
+    --jq "first(.data.node.projectItems.nodes[] | select(.project.id == \"$project_id\") | .id)"
+}
+
+# Puts the content on the board and prints its item id. Adding content that is already on the board usually returns
+# the existing item, but when the add races with the board's own auto-add (a pull request that has just been opened)
+# GitHub answers "Content already exists in this project" instead: then look the item up, which can take a moment to
+# be visible. Any other error fails.
+add_item() {
+  local err id attempt
+  err=$(mktemp)
+  if id=$(gh api graphql -f query='
+      mutation($project: ID!, $content: ID!) {
+        addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
+      }' -f project="$project_id" -f content="$content_id" --jq '.data.addProjectV2ItemById.item.id' 2>"$err"); then
+    rm -f "$err"
+    echo "$id"
+    return 0
+  fi
+  if ! grep -q 'Content already exists in this project' "$err"; then
+    cat "$err" >&2
+    rm -f "$err"
+    return 1
+  fi
+  rm -f "$err"
+  echo "$content_id was added to the board at the same time by someone else: looking up its item" >&2
+  for attempt in 1 2 3 4 5; do
+    id=$(find_item) || id=""
+    if [ -n "$id" ]; then
+      echo "$id"
+      return 0
+    fi
+    sleep "${PROJECT_RETRY_DELAY:-3}"
+  done
+  echo "$content_id is on the board but its item can't be found" >&2
+  return 1
+}
+
+item_id=$(add_item)
 
 gh api graphql -f query='
   mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {

@@ -418,3 +418,6 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   tabs, no build step), published to GitHub Pages by `.github/workflows/pages.yml` when `site/` changes on `main`.
   Its screenshots come from `Sluice.Desktop --screenshot` (demo profile, `--theme light` / `dark`); facts from the
   README, QUICKSTART and the install guides. Downloads point at the Releases page.
+- Website visit counts (2026-12-04, #311): GoatCounter (`sluice.goatcounter.com`, no cookies) counts page views,
+  referrers and clicks on the download links (`data-count` events). `site/site.js` sends the hits itself, so the site
+  still loads no third-party script; a local preview only logs them. A footer line says so.

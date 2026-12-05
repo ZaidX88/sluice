@@ -26,8 +26,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/img/connections-dark.png">
-  <img alt="连接页面：每个应用的连接、命中的规则以及所走的隧道" src="site/img/connections-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="site/img/demo-dark.gif">
+  <img alt="四步使用 Sluice：粘贴分享链接、检测隧道、添加规则，每个应用直连、阻止或走隧道" src="site/img/demo-light.gif">
 </picture>
 
 ## 它能做什么

@@ -26,10 +26,9 @@
   <a href="https://zaidx88.github.io/sluice/proxifier-alternative/">Compared with Proxifier</a>
 </p>
 
-<!-- Demo GIF (P2): replace this picture with a 15-30 s recording: paste a link, add a rule, start, Connections. -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/img/connections-dark.png">
-  <img alt="The Connections page: each app's connections with the rule that matched and the tunnel they went through" src="site/img/connections-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="site/img/demo-dark.gif">
+  <img alt="Sluice in four steps: paste a share link, check the tunnel, add a rule, and each app goes direct, blocked or through a tunnel" src="site/img/demo-light.gif">
 </picture>
 
 - **Per-app rules without app support:** WinDivert on Windows, nftables + NFQUEUE on Linux, by application, host and

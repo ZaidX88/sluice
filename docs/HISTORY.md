@@ -430,7 +430,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   the releases page and the Download section stay the fallback) and shows the version, date and size; a Star button
   shows the star count. The quick start moved up, a "What it is, and what it isn't" box was added, and a new page
   `site/proxifier-alternative/` compares Sluice with Proxifier, ProxyBridge and Proxychains-ng, with its sources.
-  The README starts with the logo, a one-line promise, badges and a screenshot (a demo GIF goes there later), and
+  The README starts with the logo, a one-line promise, badges and a demo GIF (`site/img/demo-{light,dark}.gif`: four
+  captioned frames from `--screenshot`, with a local `Sluice.Cli` SOCKS5 server standing in for the demo tunnel), and
   links a Chinese README (`README.zh-CN.md`, to be checked by a native speaker). `scripts/release-notes.sh` ends the
   notes with a line asking for a star.
 - Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). The Pages workflow now also runs

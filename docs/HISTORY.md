@@ -425,6 +425,14 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   auto-add can win the race and `addProjectV2ItemById` then fails with "Content already exists in this project"
   instead of returning the item, which failed the `sync` check (PR #312). `.github/scripts/project-status.sh` now looks
   the item up through the content's `projectItems` (a few tries, as it can take a moment to show) and sets the Status.
+- Promotion: website, README and release notes (2026-12-05, no issue: promotion work is tracked locally). The website's
+  hero button downloads the installer for the visitor's system straight from the latest release (GitHub's public API;
+  the releases page and the Download section stay the fallback) and shows the version, date and size; a Star button
+  shows the star count. The quick start moved up, a "What it is, and what it isn't" box was added, and a new page
+  `site/proxifier-alternative/` compares Sluice with Proxifier, ProxyBridge and Proxychains-ng, with its sources.
+  The README starts with the logo, a one-line promise, badges and a screenshot (a demo GIF goes there later), and
+  links a Chinese README (`README.zh-CN.md`, to be checked by a native speaker). `scripts/release-notes.sh` ends the
+  notes with a line asking for a star.
 - Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). The Pages workflow now also runs
   when a release is published and builds a signed apt repository at `<site>/apt/` (`scripts/apt-repo.sh`): the .deb
   of the latest three published releases, each checked against its .sha256, indexed with `apt-ftparchive` (suite

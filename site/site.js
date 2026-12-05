@@ -58,4 +58,78 @@
       count({ p: name, t: name, e: "true" });
     });
   });
+
+  // One-click downloads and the star count. Two calls to GitHub's public API (no token, nothing stored). If they
+  // fail, every link keeps pointing at the releases page and the hero button scrolls to the Download section.
+  var REPO = "https://api.github.com/repos/ZaidX88/sluice";
+  function getJson(url, done) {
+    if (!window.fetch) return;
+    fetch(url, { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) { if (data) done(data); })
+      .catch(function () {});
+  }
+  function megabytes(bytes) { return (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0) + " MB"; }
+  function shortCount(n) { return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(n); }
+
+  // The visitor's system: "windows", "deb" (a browser that says it runs on Ubuntu), "linux", or null (macOS, phones…).
+  function detectSystem() {
+    var ua = navigator.userAgent || "";
+    var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    if (/Android|iPhone|iPad|iPod/i.test(ua)) return null;
+    if (/Win/i.test(platform) || /Windows NT/i.test(ua)) return "windows";
+    if (/Linux/i.test(platform) || /Linux/i.test(ua)) return /Ubuntu/i.test(ua) ? "deb" : "linux";
+    return null;
+  }
+
+  getJson(REPO + "/releases/latest", function (release) {
+    var version = String(release.tag_name || "").replace(/^v/, "");
+    var date = release.published_at ? new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+    var assets = release.assets || [];
+    var found = {};
+    document.querySelectorAll(".dl[data-asset]").forEach(function (card) {
+      var pattern = new RegExp(card.getAttribute("data-asset"));
+      var asset = assets.filter(function (a) { return pattern.test(a.name); })[0];
+      if (!asset) return;
+      var sum = assets.filter(function (a) { return a.name === asset.name + ".sha256"; })[0];
+      found[card.id] = asset;
+      card.querySelector(".file code").textContent = asset.name;
+      card.querySelector(".btn").href = asset.browser_download_url;
+      card.querySelector(".btn").setAttribute("aria-label", card.querySelector(".btn").textContent + ": " + asset.name + ", " + megabytes(asset.size));
+      var sha = card.querySelector(".sha");
+      if (sum && sha) { sha.href = sum.browser_download_url; sha.hidden = false; }
+    });
+    var latest = document.getElementById("dl-latest");
+    if (latest && version) {
+      latest.insertAdjacentText("afterbegin", "Latest: Sluice " + version + (date ? ", " + date : "") + ". ");
+    }
+
+    var hero = document.getElementById("dl-hero");
+    var meta = document.getElementById("dl-hero-meta");
+    var system = detectSystem();
+    var label = null, asset = null;
+    if (system === "windows") { asset = found["dl-windows"]; label = "Download for Windows"; }
+    else if (system === "deb") { asset = found["dl-deb"]; label = "Download for Ubuntu"; }
+    else if (system === "linux") { label = "Download for Linux"; }   // .deb or tar.gz: the visitor picks below
+    if (hero && label) {
+      hero.textContent = label;
+      hero.setAttribute("data-count", "download-hero-" + system);
+      if (asset) hero.href = asset.browser_download_url;
+    }
+    if (meta && version) {
+      meta.textContent = "Version " + version + (date ? " · " + date : "") + (asset ? " · " + megabytes(asset.size) : "") +
+        (system === "linux" ? " · .deb for Ubuntu 24.04+, tar.gz for other distributions" : "") +
+        (system === null ? " · for Windows and Linux" : "");
+      meta.hidden = false;
+    }
+  });
+
+  getJson(REPO, function (repo) {
+    var n = repo.stargazers_count;
+    var el = document.getElementById("star-count");
+    if (!el || typeof n !== "number" || n < 1) return;
+    el.textContent = shortCount(n);
+    el.setAttribute("aria-label", n + " stars");
+    el.hidden = false;
+  });
 })();

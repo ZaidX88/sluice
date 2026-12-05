@@ -99,6 +99,14 @@ h1 { font-size: clamp(2.2rem, 7vw, 4.2rem); margin: 0 0 20px; }
 .btn:hover { background: var(--soft); }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .btn.primary:hover { opacity: .88; }
+.btn .count { margin-left: 10px; padding: 1px 8px; border-radius: 999px; background: var(--soft); font-size: .85rem; }
+.btn .count[hidden] { display: none; }
+.dl .sha { margin-top: -4px; }
+.star-ask { margin-top: 20px; }
+.isnt { padding: 28px; }
+.isnt ul { margin: 16px 0 0; padding-left: 1.2em; display: grid; gap: 10px; }
+.isnt li { color: var(--muted); }
+.isnt li strong { color: var(--text); }
 .shot { margin: 0; }
 .shot img { width: 100%; border-radius: 12px; border: 1px solid var(--border); box-shadow: var(--shadow); }
 .hero-shot { margin-top: 48px; }
@@ -162,3 +170,22 @@ figcaption { margin-top: 14px; color: var(--muted); font-size: .95rem; text-alig
 .foot { margin-top: 96px; border-top: 1px solid var(--border); background: var(--sidebar); }
 .foot-inner { padding-top: 28px; padding-bottom: 28px; font-size: .92rem; }
 .foot p { margin: 0 0 6px; }
+
+/* Comparison page (proxifier-alternative/) */
+.article { max-width: 880px; }
+.hero.article { text-align: left; }
+.hero.article .lede { margin-left: 0; }
+.hero.article .cta, .cta.left { justify-content: flex-start; }
+.section.article { padding-top: 56px; }
+.article p { color: var(--muted); }
+.article p strong { color: var(--text); }
+.plain, .plain-steps { padding-left: 1.2em; display: grid; gap: 10px; color: var(--muted); }
+.plain strong, .plain-steps strong { color: var(--text); }
+.table-wrap { overflow-x: auto; margin: 20px 0 12px; border: 1px solid var(--border); border-radius: 14px; }
+.compare { width: 100%; min-width: 720px; border-collapse: collapse; font-size: .92rem; }
+.compare th, .compare td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.compare tbody tr:last-child > * { border-bottom: 0; }
+.compare thead th { font-family: var(--mono); background: var(--sidebar); }
+.compare thead th:nth-child(2), .compare td:nth-child(2) { background: var(--soft); }
+.compare tbody th { font-weight: 600; color: var(--text); width: 22%; }
+.compare td { color: var(--muted); }

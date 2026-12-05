@@ -1,20 +1,48 @@
-# Sluice
+<p align="center">
+  <img src="site/img/sluice.png" alt="" width="72" height="72">
+</p>
 
-A rule-based tunnelling client for **Windows and Linux**. Sluice captures other applications' connections and decides,
-per application, host and port, whether each one goes **direct**, gets **blocked**, or flows through a **tunnel** (SSH,
-SOCKS, HTTP(S), VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC) or a chain of tunnels. Apps need no proxy settings.
+<h1 align="center">Sluice</h1>
 
-- **Capture without app support:** WinDivert on Windows, nftables + NFQUEUE on Linux. Apps can also use Sluice's local
-  SOCKS5 server instead.
-- **Hostnames reach the tunnel:** a built-in fake-DNS server keeps names intact, so rules like `*.example.com` work and
-  DNS doesn't leak.
+<p align="center">
+  <strong>Send every app where it belongs: direct, blocked, or through a tunnel. No proxy settings in the app.</strong><br>
+  An open-source, rule-based tunnelling client for Windows and Linux.
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ZaidX88/sluice/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ZaidX88/sluice?label=release"></a>
+  <a href="https://github.com/ZaidX88/sluice/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/ZaidX88/sluice/total"></a>
+  <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/github/license/ZaidX88/sluice"></a>
+</p>
+
+<p align="center">
+  <a href="https://zaidx88.github.io/sluice/#download"><strong>Download</strong></a> ·
+  <a href="docs/QUICKSTART.md">Quick start</a> ·
+  <a href="https://zaidx88.github.io/sluice/">Website</a> ·
+  <a href="https://zaidx88.github.io/sluice/proxifier-alternative/">Compared with Proxifier</a>
+</p>
+
+<!-- Demo GIF (P2): replace this picture with a 15-30 s recording: paste a link, add a rule, start, Connections. -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/img/connections-dark.png">
+  <img alt="The Connections page: each app's connections with the rule that matched and the tunnel they went through" src="site/img/connections-light.png">
+</picture>
+
+- **Per-app rules without app support:** WinDivert on Windows, nftables + NFQUEUE on Linux, by application, host and
+  port. Apps can also use Sluice's local SOCKS5 server instead.
 - **Every common tunnel type:** SSH (direct, HTTP-payload and TLS/SNI modes), SOCKS4/5, HTTP(S), and through the sing-box
   helper Shadowsocks (incl. 2022), VMess, VLESS (REALITY/Vision), Trojan, Hysteria2 and TUIC over TCP, WebSocket, gRPC or
-  HTTP transports.
+  HTTP transports, alone or in chains.
 - **Share links and subscriptions** (`vless://`, `vmess://`, `ss://`, `trojan://`, `hysteria2://`, `tuic://`, `ssh://`…).
+- **Hostnames reach the tunnel:** a built-in fake-DNS server keeps names intact, so rules like `*.example.com` work and
+  DNS doesn't leak.
 - **Tunnel health:** checks, automatic reconnect, idle stop, notifications.
-- **Profiles** are `.sluice` files (JSON), with optional password encryption.
-- **Desktop app** (light/dark, tray) and a **command line** for headless machines.
+- **Profiles** are `.sluice` files (JSON), with optional password encryption; a **desktop app** (light/dark, tray) and a
+  **command line** for headless machines.
 
 Status per platform, including what isn't done yet: [docs/STATUS.md](docs/STATUS.md). How one codebase serves both
 Windows and Linux, and how every part works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

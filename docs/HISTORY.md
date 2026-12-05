@@ -425,3 +425,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   auto-add can win the race and `addProjectV2ItemById` then fails with "Content already exists in this project"
   instead of returning the item, which failed the `sync` check (PR #312). `.github/scripts/project-status.sh` now looks
   the item up through the content's `projectItems` (a few tries, as it can take a moment to show) and sets the Status.
+- winget manifests (2026-12-05, no issue: promotion work is tracked locally). `packaging/windows/winget/1.0.0/` holds
+  the version, installer (Inno, machine scope, the release's SHA-256, `ProductCode` = the installer's AppId + `_is1`)
+  and en-US locale manifests for `ZaidX88.Sluice`, with a README on updating, validating and submitting them to
+  microsoft/winget-pkgs. Not submitted yet: they still need `winget validate` and an install/uninstall test on a clean
+  Windows machine.

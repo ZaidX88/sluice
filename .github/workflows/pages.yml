@@ -1,11 +1,16 @@
-# The product website (#309): publishes site/ to GitHub Pages as it is, with no build step. Runs when site/ or this
-# workflow changes on main, or by hand. Needs Settings → Pages → Source: "GitHub Actions".
+# The product website (#309) and Sluice's apt repository: publishes site/ to GitHub Pages as it is, with no build step,
+# and builds the signed apt repository at apt/ from the latest releases' .deb (scripts/apt-repo.sh). Runs when site/,
+# the apt script or this workflow changes on main, when a release is published, or by hand. Needs Settings → Pages →
+# Source: "GitHub Actions", and the APT_SIGNING_KEY secret (an armored private key) for the apt repository; without
+# it the site is published alone.
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'scripts/apt-repo.sh', '.github/workflows/pages.yml']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +24,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Publish site/
+    name: Publish site/ and the apt repository
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -27,8 +32,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Copy site/
+        run: cp -r site _site
+      - name: Build the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::warning::APT_SIGNING_KEY isn't set: publishing the site without the apt repository"
+            exit 0
+          fi
+          command -v apt-ftparchive >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q apt-utils; }
+          bash scripts/apt-repo.sh _site/apt
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

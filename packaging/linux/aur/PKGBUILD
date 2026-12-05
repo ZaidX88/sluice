@@ -1,0 +1,49 @@
+# Maintainer: Sluice <https://github.com/ZaidX88/sluice/issues>
+#
+# sluice-bin for the AUR: the release tar.gz (the app, built for the system's .NET 10 runtime) and the pinned sing-box
+# helper, laid out like install.sh does it: /opt/sluice, the "sluice" and "sluice-cli" commands, a menu entry. The
+# launcher gets its capture rights in post_install (sluice-bin.install). See README.md next to this file.
+
+pkgname=sluice-bin
+pkgver=1.0.0
+pkgrel=1
+_singbox=1.14.4
+pkgdesc="Rule-based tunnelling client: each app direct, blocked or through a tunnel (SSH, SOCKS, VLESS, Trojan, Hysteria2...)"
+arch=('x86_64')
+url="https://github.com/ZaidX88/sluice"
+license=('GPL-3.0-only')
+depends=('dotnet-runtime>=10.0' 'nftables' 'libcap' 'libx11' 'libice' 'libsm' 'fontconfig' 'glibc')
+optdepends=('libnotify: desktop notifications')
+provides=('sluice')
+conflicts=('sluice')
+options=('!strip' '!debug')
+install=sluice-bin.install
+source=("sluice-$pkgver-linux-x64.tar.gz::$url/releases/download/v$pkgver/sluice-$pkgver-linux-x64.tar.gz"
+        "https://github.com/SagerNet/sing-box/releases/download/v$_singbox/sing-box-$_singbox-linux-amd64.tar.gz")
+# The first is the release's .sha256; the second is SINGBOX_SHA256 in packaging/linux/install.sh.
+sha256sums=('a8d3eb92dacc0c6344fa042e76c74767bcf9768f9912107c888b6cd16ee52730'
+            '699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968')
+
+package() {
+    local src="$srcdir/sluice-linux-x64" dest="$pkgdir/opt/sluice"
+
+    install -dm755 "$dest"
+    cp -a "$src/app/." "$dest/"
+    install -m644 "$src/README.txt" "$dest/"
+    install -m755 "$srcdir/sing-box-$_singbox-linux-amd64/sing-box" "$dest/sing-box"
+    install -m644 "$srcdir/sing-box-$_singbox-linux-amd64/LICENSE" "$dest/sing-box-LICENSE.txt"
+
+    # The launcher refuses to run unless everything here is root's and not writable by others (as install.sh sets it).
+    find "$dest" -type d -exec chmod 755 {} +
+    find "$dest" -type f -exec chmod 644 {} +
+    chmod 755 "$dest/sluice" "$dest/Sluice.Desktop" "$dest/Sluice.Cli" "$dest/sing-box"
+
+    # Both commands go through the launcher; it starts Sluice.Cli when called "sluice-cli".
+    install -dm755 "$pkgdir/usr/bin"
+    ln -s /opt/sluice/sluice "$pkgdir/usr/bin/sluice"
+    ln -s /opt/sluice/sluice "$pkgdir/usr/bin/sluice-cli"
+
+    install -Dm644 "$src/sluice.desktop" "$pkgdir/usr/share/applications/sluice.desktop"
+    install -Dm644 "$src/sluice.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/sluice.png"
+    install -Dm644 "$srcdir/sing-box-$_singbox-linux-amd64/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/sing-box-LICENSE"
+}

@@ -425,3 +425,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   auto-add can win the race and `addProjectV2ItemById` then fails with "Content already exists in this project"
   instead of returning the item, which failed the `sync` check (PR #312). `.github/scripts/project-status.sh` now looks
   the item up through the content's `projectItems` (a few tries, as it can take a moment to show) and sets the Status.
+- AUR package `sluice-bin` (2026-12-05, no issue: promotion work is tracked locally). `packaging/linux/aur/` holds a
+  PKGBUILD that repackages the release tar.gz and the pinned sing-box (both SHA-256 checked) into `/opt/sluice` like
+  `install.sh`, with pacman dependencies (`dotnet-runtime`, `nftables`, `libcap`, X11 and font libraries) and an
+  `.install` file that grants the launcher's capture rights on install and upgrade, and on removal closes Sluice,
+  deletes the `inet sluice` table and removes the rights. Not published yet: it still needs `makepkg -si` and a
+  capture test on Arch, and a `.SRCINFO` generated there.

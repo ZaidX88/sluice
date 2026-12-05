@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chocolatey package for Sluice: downloads the release installer from GitHub, checks its SHA-256 and runs it
+     silently. See README.md next to this file. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>sluice</id>
+    <version>1.0.0</version>
+    <packageSourceUrl>https://github.com/ZaidX88/sluice/tree/main/packaging/windows/chocolatey</packageSourceUrl>
+    <owners>ZaidX88</owners>
+    <title>Sluice</title>
+    <authors>Sluice contributors</authors>
+    <projectUrl>https://zaidx88.github.io/sluice/</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/ZaidX88/sluice@main/site/img/sluice.png</iconUrl>
+    <licenseUrl>https://github.com/ZaidX88/sluice/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/ZaidX88/sluice</projectSourceUrl>
+    <docsUrl>https://github.com/ZaidX88/sluice/blob/main/docs/QUICKSTART.md</docsUrl>
+    <bugTrackerUrl>https://github.com/ZaidX88/sluice/issues</bugTrackerUrl>
+    <tags>sluice tunnel per-app-routing split-tunneling proxifier-alternative ssh socks5 vless trojan hysteria2 shadowsocks sing-box windivert foss</tags>
+    <summary>Rule-based tunnelling client: each app's connections go direct, get blocked, or flow through a tunnel. No proxy settings in the app.</summary>
+    <description><![CDATA[Sluice captures other applications' connections and decides, per application, host and port, whether each one goes **direct**, gets **blocked**, or flows through a **tunnel** (SSH, SOCKS4/5, HTTP(S), Shadowsocks, VMess, VLESS, Trojan, Hysteria2, TUIC) or a chain of tunnels. Apps need no proxy settings.
+
+- Capture without app support (WinDivert driver); apps can also use Sluice's local SOCKS5 server.
+- Share links and subscriptions (`vless://`, `vmess://`, `ss://`, `trojan://`, `hysteria2://`, `tuic://`, `ssh://`).
+- Built-in fake DNS keeps host names intact, so rules like `*.example.com` work and DNS doesn't leak.
+- Tunnel health checks, automatic reconnect, failover and load-balancing chains.
+- Profiles are `.sluice` files with optional password encryption; desktop app (light/dark, tray) and a command line.
+
+Sluice is a client, not a VPN service: you bring your own servers.
+
+### Notes
+- The installer includes .NET, WinDivert and the sing-box helper, and installs to `C:\Program Files\Sluice`.
+- It allows Sluice through Windows Firewall (captured connections are handed to Sluice locally).
+- Capturing other apps' traffic needs administrator rights: start Sluice with "Run as administrator", or use the button it shows.
+- The installer isn't code-signed yet, so Windows SmartScreen may warn when it is run by hand.
+]]></description>
+    <releaseNotes>https://github.com/ZaidX88/sluice/releases/tag/v1.0.0</releaseNotes>
+    <copyright>Sluice contributors, GPL-3.0</copyright>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

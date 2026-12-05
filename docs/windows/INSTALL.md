@@ -47,6 +47,9 @@ A newer installer upgrades an installed Sluice in place; close Sluice first, or 
 
 Silent install (IT deployment): `Sluice-Setup-<version>-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`.
 
+With Chocolatey, once the package is approved: `choco install sluice` (as administrator; upgrade with
+`choco upgrade sluice`). The package is in [packaging/windows/chocolatey](../../packaging/windows/chocolatey/README.md).
+
 ## 4. Start Sluice
 
 Open **Sluice** from the Start Menu. To **capture other apps' traffic**, Sluice needs administrator rights: right-click

@@ -433,3 +433,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   The README starts with the logo, a one-line promise, badges and a screenshot (a demo GIF goes there later), and
   links a Chinese README (`README.zh-CN.md`, to be checked by a native speaker). `scripts/release-notes.sh` ends the
   notes with a line asking for a star.
+- Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). The Pages workflow now also runs
+  when a release is published and builds a signed apt repository at `<site>/apt/` (`scripts/apt-repo.sh`): the .deb
+  of the latest three published releases, each checked against its .sha256, indexed with `apt-ftparchive` (suite
+  `stable`, component `main`, amd64), signed (`InRelease`, `Release.gpg`) with the armored key in the
+  `APT_SIGNING_KEY` secret, and the public key next to it for `signed-by`. Without the secret the site is published
+  alone. Checked in WSL with a throwaway key and a dummy package: apt finds it, and a tampered `InRelease` is refused.

@@ -425,3 +425,6 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   auto-add can win the race and `addProjectV2ItemById` then fails with "Content already exists in this project"
   instead of returning the item, which failed the `sync` check (PR #312). `.github/scripts/project-status.sh` now looks
   the item up through the content's `projectItems` (a few tries, as it can take a moment to show) and sets the Status.
+- Linux install guide: Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). A section
+  "Updates through apt" in `docs/linux/INSTALL.md` shows how to add the signed repository on Ubuntu 24.04 or later
+  (keyring in `/etc/apt/keyrings`, `signed-by`) so `apt upgrade` brings new releases, and how to stop using it.

@@ -425,3 +425,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   auto-add can win the race and `addProjectV2ItemById` then fails with "Content already exists in this project"
   instead of returning the item, which failed the `sync` check (PR #312). `.github/scripts/project-status.sh` now looks
   the item up through the content's `projectItems` (a few tries, as it can take a moment to show) and sets the Status.
+- Chocolatey package (2026-12-05, no issue: promotion work is tracked locally). `packaging/windows/chocolatey/` holds
+  the `sluice` package: it downloads the release installer from GitHub, checks its SHA-256 and runs it silently;
+  uninstalling runs Sluice's own uninstaller silently. A README explains packing, testing and pushing a new version;
+  pushing from the release workflow is #330. Not pushed to chocolatey.org yet (needs the owner's API key).

@@ -47,6 +47,21 @@ A running Sluice is closed first, so it takes its capture rules down itself. Thi
 commands, the menu entry and the capture rights. Your profiles in
 `~/.config/Sluice` are kept. The .NET runtime and the other packages apt added stay until `sudo apt autoremove`.
 
+## Arch Linux and Manjaro: the AUR package
+
+Once `sluice-bin` is published in the AUR, install it with your AUR helper (`yay -S sluice-bin`) or by hand:
+
+```bash
+git clone https://aur.archlinux.org/sluice-bin.git
+cd sluice-bin
+makepkg -si
+```
+
+It installs the same files as the tar.gz (in `/opt/sluice`, with the pinned sing-box, checked by SHA-256), brings in
+`dotnet-runtime`, `nftables` and `libcap` through pacman, and grants the capture rights when it is installed or
+upgraded. `sudo pacman -R sluice-bin` closes a running Sluice, removes its capture rules and the app; your profiles in
+`~/.config/Sluice` are kept. The package files are in [packaging/linux/aur](../../packaging/linux/aur/README.md).
+
 The rest of this guide is the tar.gz.
 
 ---

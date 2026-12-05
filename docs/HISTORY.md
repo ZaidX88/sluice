@@ -430,3 +430,18 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   and en-US locale manifests for `ZaidX88.Sluice`, with a README on updating, validating and submitting them to
   microsoft/winget-pkgs. Not submitted yet: they still need `winget validate` and an install/uninstall test on a clean
   Windows machine.
+- Promotion: website, README and release notes (2026-12-05, no issue: promotion work is tracked locally). The website's
+  hero button downloads the installer for the visitor's system straight from the latest release (GitHub's public API;
+  the releases page and the Download section stay the fallback) and shows the version, date and size; a Star button
+  shows the star count. The quick start moved up, a "What it is, and what it isn't" box was added, and a new page
+  `site/proxifier-alternative/` compares Sluice with Proxifier, ProxyBridge and Proxychains-ng, with its sources.
+  The README starts with the logo, a one-line promise, badges and a demo GIF (`site/img/demo-{light,dark}.gif`: four
+  captioned frames from `--screenshot`, with a local `Sluice.Cli` SOCKS5 server standing in for the demo tunnel), and
+  links a Chinese README (`README.zh-CN.md`, to be checked by a native speaker). `scripts/release-notes.sh` ends the
+  notes with a line asking for a star.
+- Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). The Pages workflow now also runs
+  when a release is published and builds a signed apt repository at `<site>/apt/` (`scripts/apt-repo.sh`): the .deb
+  of the latest three published releases, each checked against its .sha256, indexed with `apt-ftparchive` (suite
+  `stable`, component `main`, amd64), signed (`InRelease`, `Release.gpg`) with the armored key in the
+  `APT_SIGNING_KEY` secret, and the public key next to it for `signed-by`. Without the secret the site is published
+  alone. Checked in WSL with a throwaway key and a dummy package: apt finds it, and a tampered `InRelease` is refused.

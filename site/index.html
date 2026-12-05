@@ -54,9 +54,10 @@
         Apps need no proxy settings.
       </p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases" data-count="download-hero">Download</a>
-        <a class="btn" href="https://github.com/ZaidX88/sluice">View on GitHub</a>
+        <a class="btn primary" id="dl-hero" href="#download" data-count="download-hero">Download</a>
+        <a class="btn" id="star-hero" href="https://github.com/ZaidX88/sluice" data-count="star-hero"><span aria-hidden="true">★</span>&nbsp;Star on GitHub<span class="count" id="star-count" hidden></span></a>
       </div>
+      <p class="small muted" id="dl-hero-meta" hidden></p>
       <p class="small muted">Windows 10 (1809+) and 11, x64 · Linux x86-64 (Ubuntu, Debian, Fedora, Arch, openSUSE…) · GPL-3.0</p>
 
       <figure class="shot hero-shot">
@@ -79,6 +80,30 @@
         <span class="tag solid">Tunnel</span>
         <p>Through SSH, SOCKS, HTTP(S), VLESS, VMess, Trojan, Shadowsocks, Hysteria2 or TUIC, or a chain of them.</p>
       </div>
+    </section>
+
+    <!-- Quick start -->
+    <section id="start" class="section wrap">
+      <h2>Five minutes to your first tunnelled app</h2>
+      <ol class="flow">
+        <li>
+          <h3>Add your tunnel</h3>
+          <p>In <strong>Tunnels</strong>, <strong>Import</strong> a share link or subscription URL, or <strong>Add tunnel</strong> by hand. Press <strong>Check</strong>: all three steps should get a ✓.</p>
+        </li>
+        <li>
+          <h3>Choose what goes through it</h3>
+          <p>In <strong>Rules</strong>, add a rule for an app (<code>firefox</code>, <code>firefox.exe</code>), for sites (<code>*.example.com</code>), or set <strong>Default</strong> to the tunnel to send everything.</p>
+        </li>
+        <li>
+          <h3>Start capturing</h3>
+          <p>Press the <strong>play button</strong>. <strong>Connections</strong> shows each connection with the rule that matched; press it again to stop.</p>
+        </li>
+        <li>
+          <h3>Keep several setups</h3>
+          <p>The profile menu at the top right switches profiles at once and imports <code>.sluice</code> files.</p>
+        </li>
+      </ol>
+      <p><a href="https://github.com/ZaidX88/sluice/blob/main/docs/QUICKSTART.md">Read the quick start →</a></p>
     </section>
 
     <!-- Features -->
@@ -152,30 +177,47 @@
       </figure>
     </section>
 
+    <!-- What it is and isn't -->
+    <section id="about" class="section wrap" aria-labelledby="about-title">
+      <div class="card isnt">
+        <h2 id="about-title">What it is, and what it isn't</h2>
+        <ul>
+          <li><strong>A client, not a VPN service.</strong> Sluice sells no servers and has no accounts. You bring your own: an SSH server, a VPS, or the subscription your provider gave you.</li>
+          <li><strong>It decides where connections go.</strong> It doesn't make you anonymous by itself; what the other side sees depends on the tunnel you choose.</li>
+          <li><strong>Nothing goes to us.</strong> Rules, profiles and logs are local files. Sluice's own connections go to your tunnels (its health checks reach a well-known site through them), your usual DNS servers, and GitHub about once a day to look for a new version, which you can turn off.</li>
+          <li><strong>Use it where you're allowed to.</strong> Only with servers and networks you have permission to use.</li>
+        </ul>
+      </div>
+    </section>
+
     <!-- Download -->
     <section id="download" class="section wrap">
       <h2>Download</h2>
-      <p class="muted">All packages are on the <a href="https://github.com/ZaidX88/sluice/releases" data-count="download-releases-page">GitHub Releases page</a>, each with a <code>.sha256</code> checksum.</p>
+      <p class="muted" id="dl-latest">All packages are on the <a href="https://github.com/ZaidX88/sluice/releases" data-count="download-releases-page">GitHub Releases page</a>, each with a <code>.sha256</code> checksum.</p>
       <div class="grid three">
-        <article class="card dl">
+        <article class="card dl" id="dl-windows" data-asset="^Sluice-Setup-.+-x64\.exe$">
           <h3>Windows</h3>
           <p class="file"><code>Sluice-Setup-&lt;version&gt;-x64.exe</code></p>
           <p>Windows 10 (1809+) or 11, 64-bit. Everything included, .NET too.</p>
           <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases" data-count="download-windows">Get the installer</a>
+          <a class="small muted sha" hidden data-count="sha-windows">SHA-256 checksum</a>
         </article>
-        <article class="card dl">
+        <article class="card dl" id="dl-deb" data-asset="^sluice_.+_amd64\.deb$">
           <h3>Ubuntu 24.04 or later</h3>
           <p class="file"><code>sluice_&lt;version&gt;_amd64.deb</code></p>
           <p>apt installs the .NET runtime and everything else from Ubuntu's archive.</p>
           <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases" data-count="download-deb">Get the .deb</a>
+          <a class="small muted sha" hidden data-count="sha-deb">SHA-256 checksum</a>
         </article>
-        <article class="card dl">
+        <article class="card dl" id="dl-targz" data-asset="^sluice-.+-linux-x64\.tar\.gz$">
           <h3>Debian and other Linux</h3>
           <p class="file"><code>sluice-&lt;version&gt;-linux-x64.tar.gz</code></p>
           <p>Debian, older Ubuntu, Fedora, Arch, openSUSE… Its installer adds what your system is missing.</p>
           <a class="btn primary" href="https://github.com/ZaidX88/sluice/releases" data-count="download-targz">Get the tar.gz</a>
+          <a class="small muted sha" hidden data-count="sha-targz">SHA-256 checksum</a>
         </article>
       </div>
+      <p class="small muted star-ask">Sluice is free and made in the open. If it works for you, a <a href="https://github.com/ZaidX88/sluice" data-count="star-download">★ on GitHub</a> helps other people find it.</p>
     </section>
 
     <!-- Install -->
@@ -229,30 +271,6 @@ sudo ./install.sh</code></pre>
       </div>
     </section>
 
-    <!-- Quick start -->
-    <section id="start" class="section wrap">
-      <h2>Five minutes to your first tunnelled app</h2>
-      <ol class="flow">
-        <li>
-          <h3>Add your tunnel</h3>
-          <p>In <strong>Tunnels</strong>, <strong>Import</strong> a share link or subscription URL, or <strong>Add tunnel</strong> by hand. Press <strong>Check</strong>: all three steps should get a ✓.</p>
-        </li>
-        <li>
-          <h3>Choose what goes through it</h3>
-          <p>In <strong>Rules</strong>, add a rule for an app (<code>firefox</code>, <code>firefox.exe</code>), for sites (<code>*.example.com</code>), or set <strong>Default</strong> to the tunnel to send everything.</p>
-        </li>
-        <li>
-          <h3>Start capturing</h3>
-          <p>Press the <strong>play button</strong>. <strong>Connections</strong> shows each connection with the rule that matched; press it again to stop.</p>
-        </li>
-        <li>
-          <h3>Keep several setups</h3>
-          <p>The profile menu at the top right switches profiles at once and imports <code>.sluice</code> files.</p>
-        </li>
-      </ol>
-      <p><a href="https://github.com/ZaidX88/sluice/blob/main/docs/QUICKSTART.md">Read the quick start →</a></p>
-    </section>
-
     <!-- Docs -->
     <section id="docs" class="section wrap">
       <h2>Documentation</h2>
@@ -264,6 +282,7 @@ sudo ./install.sh</code></pre>
         <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/ARCHITECTURE.md"><strong>Architecture</strong><span>How one codebase serves Windows and Linux.</span></a></li>
         <li><a href="https://github.com/ZaidX88/sluice/blob/main/docs/CONTRIBUTING.md"><strong>Contributing</strong><span>Areas, issues, building and testing.</span></a></li>
         <li><a href="https://github.com/ZaidX88/sluice/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What changed in each release.</span></a></li>
+        <li><a href="proxifier-alternative/"><strong>Compared with Proxifier</strong><span>Sluice, ProxyBridge, Proxifier and Proxychains side by side.</span></a></li>
         <li><a href="https://github.com/ZaidX88/sluice"><strong>Source code</strong><span>github.com/ZaidX88/sluice</span></a></li>
       </ul>
     </section>
@@ -273,8 +292,8 @@ sudo ./install.sh</code></pre>
     <div class="wrap foot-inner">
       <p>Sluice is free software under the <a href="https://github.com/ZaidX88/sluice/blob/main/LICENSE">GNU GPL v3</a>.
         Bundled components and their licences: <a href="https://github.com/ZaidX88/sluice/blob/main/THIRD-PARTY-NOTICES.md">third-party notices</a>.</p>
-      <p class="muted"><a href="https://github.com/ZaidX88/sluice/issues">Report a problem</a> · <a href="https://github.com/ZaidX88/sluice/blob/main/.github/SECURITY.md">Security</a></p>
-      <p class="muted small">This site counts anonymous visits with <a href="https://www.goatcounter.com">GoatCounter</a>; no cookies are used.</p>
+      <p class="muted"><a href="https://github.com/ZaidX88/sluice/issues">Report a problem</a> · <a href="https://github.com/ZaidX88/sluice/blob/main/.github/SECURITY.md">Security</a> · <a href="proxifier-alternative/">Proxifier alternative</a></p>
+      <p class="muted small">This site counts anonymous visits with <a href="https://www.goatcounter.com">GoatCounter</a>; no cookies are used. It asks GitHub's public API for the latest version and the star count.</p>
     </div>
   </footer>
 

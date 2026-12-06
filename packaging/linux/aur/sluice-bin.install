@@ -1,0 +1,60 @@
+# pacman install hooks for sluice-bin: the same capture rights as install.sh and the .deb's postinst, and the same
+# clean-up as the .deb's prerm.
+
+#   cap_net_admin        nftables rules and the NFQUEUE netlink socket
+#   cap_setgid           Sluice's private network group (its own traffic is never captured)
+#   cap_sys_ptrace,
+#   cap_dac_read_search  see which app (of any user) owns a connection, for rules by application
+# Only the launcher gets them; it passes them on to the app it starts.
+_caps="cap_net_admin,cap_setgid,cap_sys_ptrace,cap_dac_read_search+ep"
+
+_grant() {
+    if setcap "$_caps" /opt/sluice/sluice; then
+        echo "Sluice: capture rights granted to /opt/sluice/sluice (setcap); Sluice doesn't need to run as root."
+    else
+        echo "WARNING: setcap failed on /opt/sluice/sluice; capturing traffic will need: sudo sluice" >&2
+    fi
+}
+
+# A running Sluice is closed first, so it takes its capture rules down itself; then a capture left by a crash goes too.
+_close_and_clean() {
+    pids=""
+    for exe in /proc/[0-9]*/exe; do
+        case "$(readlink "$exe" 2>/dev/null)" in
+        /opt/sluice/Sluice.Desktop|/opt/sluice/Sluice.Cli) pid=${exe#/proc/}; pids="$pids ${pid%/exe}" ;;
+        esac
+    done
+    if [ -n "$pids" ]; then
+        echo "Closing the running Sluice ($pids ) so it removes its capture rules"
+        kill -TERM $pids 2>/dev/null || true
+        i=0
+        while [ "$i" -lt 20 ]; do
+            left=""
+            for pid in $pids; do kill -0 "$pid" 2>/dev/null && left="$left $pid"; done
+            [ -n "$left" ] || break
+            sleep 0.5
+            i=$((i + 1))
+        done
+    fi
+    command -v nft >/dev/null 2>&1 && nft delete table inet sluice 2>/dev/null || true
+}
+
+post_install() {
+    _grant
+    echo "Start Sluice from the applications menu, or run: sluice"
+    echo "Settings and profiles are kept in ~/.config/Sluice; pacman -R leaves them in place."
+}
+
+# pacman replaces the launcher file on upgrade, which drops its capabilities: grant them again.
+post_upgrade() {
+    _grant
+}
+
+pre_upgrade() {
+    _close_and_clean
+}
+
+pre_remove() {
+    _close_and_clean
+    setcap -r /opt/sluice/sluice 2>/dev/null || true
+}

@@ -440,3 +440,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   `stable`, component `main`, amd64), signed (`InRelease`, `Release.gpg`) with the armored key in the
   `APT_SIGNING_KEY` secret, and the public key next to it for `signed-by`. Without the secret the site is published
   alone. Checked in WSL with a throwaway key and a dummy package: apt finds it, and a tampered `InRelease` is refused.
+- AUR package `sluice-bin` (2026-12-05, no issue: promotion work is tracked locally). `packaging/linux/aur/` holds a
+  PKGBUILD that repackages the release tar.gz and the pinned sing-box (both SHA-256 checked) into `/opt/sluice` like
+  `install.sh`, with pacman dependencies (`dotnet-runtime`, `nftables`, `libcap`, X11 and font libraries) and an
+  `.install` file that grants the launcher's capture rights on install and upgrade, and on removal closes Sluice,
+  deletes the `inet sluice` table and removes the rights. Not published yet: it still needs `makepkg -si` and a
+  capture test on Arch, and a `.SRCINFO` generated there.

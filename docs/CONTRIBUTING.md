@@ -209,6 +209,12 @@ dotnet test  Sluice.Linux.slnf                                   # on Linux: sha
 dotnet test  Sluice.Windows.slnf                                 # on Windows: shared + Windows tests
 ```
 
+**CI** (`.github/workflows/ci.yml`, #72) runs the same on every pull request to `main` and every push to it: the job
+`Build and test (Windows)` builds the Windows app and runs `Sluice.Windows.slnf` on `windows-latest`, and
+`Build and test (Linux)` builds the Linux app and runs `Sluice.Linux.slnf` on `ubuntu-latest`. Both must pass before a
+pull request can be merged. When one fails, its test results (`.trx`) are kept as an artifact of the run. Still run
+your area's tests yourself, and verify live as below: CI has no capture rights and no tunnel of yours.
+
 ### Tests
 
 | Project | Owner | Runs on | Holds |

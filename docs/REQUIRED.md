@@ -71,6 +71,10 @@ GitHub Actions (#51): build both desktop targets; run the tests on Windows and L
 `Socket_owner_is_found_through_proc`, skipped on Windows); include the live sing-box tests (the build fetches the pinned
 sing-box) (#72, after #41 and #33). Optionally run `scripts/linux/capture-livetest.sh` in a privileged Linux job (#73).
 
+- **Build and test on every pull request:** done (#72). `.github/workflows/ci.yml` runs `Build and test (Windows)` and
+  `Build and test (Linux)`, both required checks on `main`. The live sing-box tests run on Windows only so far (they
+  look for `sing-box.exe`).
+
 - **Release packages from tags:** done (#74). `.github/workflows/release.yml` builds the packages from a tag `vX.Y.Z`
   and drafts the GitHub Release ([CONTRIBUTING.md → Releases](CONTRIBUTING.md#releases)), after installing and
   testing every package on clean runners and containers (#292).

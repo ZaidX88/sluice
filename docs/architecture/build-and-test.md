@@ -48,6 +48,14 @@ Kinds of tests (file names; the platform projects are marked):
 | Live SSH | `LiveSshTests` | opt-in: `SLUICE_LIVE_SSH_PORT`, `_USER`, `_KEY` for an sshd on 127.0.0.1; otherwise they pass trivially |
 | Linux only | `LinuxCaptureTests.Socket_owner_is_found_through_proc` | returns early elsewhere |
 
+**CI** (`.github/workflows/ci.yml`, #72; [CONTRIBUTING.md → Building and testing](../CONTRIBUTING.md#building-and-testing)):
+on every pull request to `main` and every push to it, `Build and test (Windows)` (`windows-latest`: build
+`src/Sluice.Desktop -f net10.0-windows10.0.19041.0`, `dotnet test Sluice.Windows.slnf`) and `Build and test (Linux)`
+(`ubuntu-latest`: build `-f net10.0`, `dotnet test Sluice.Linux.slnf`). Both are required checks on `main`. They run
+the pull request's own code with `pull_request` (no secrets, read-only), cache `~/.nuget/packages` and `.deps/` (keyed
+on `build/Dependencies.targets` and the project files), and keep the `.trx` results as an artifact when a job fails.
+The live sing-box tests run on Windows only (they look for `sing-box.exe`); the netns and SSH tests stay opt-in.
+
 Real capture is tested outside xUnit: `scripts/linux/capture-livetest.sh` (runs `Sluice.Cli --intercept` as root with
 a profile from `scripts/linux/make-test-profile.cs` and `scripts/linux/test-socks5.py` as a stand-in tunnel, then checks
 that curl is tunneled, wget blocked, DNS faked and the nft table gone after stop), and by hand on Windows

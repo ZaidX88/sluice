@@ -126,11 +126,11 @@ public class SshSingBoxTests
         Assert.NotEqual(before, TunnelBackends.Fingerprint(t));   // switching clients does
     }
 
-    /// <summary>sing-box itself accepts the generated config (runs when sing-box.exe is next to the tests).</summary>
+    /// <summary>sing-box itself accepts the generated config (runs when sing-box is next to the tests).</summary>
     [Fact]
     public void SingBox_AcceptsTheSshConfig()
     {
-        var exe = Path.Combine(AppContext.BaseDirectory, "sing-box.exe");
+        var exe = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
         if (!File.Exists(exe)) return;
         var t = new Tunnel { Type = TunnelType.Ssh, Address = "ssh.example", Port = 22, Username = "u", Password = "p" };
         var key = SshHostKey.FromBlob("ssh-ed25519", Blob("ssh-ed25519"));

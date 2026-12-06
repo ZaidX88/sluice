@@ -81,4 +81,9 @@ public interface IPlatformServices
     /// <summary>The theme the desktop asks for, read the way an unprivileged process of the signed-in user would:
     /// true dark, false light, null not known (leave it to Avalonia). Never throws; returns within about a second.</summary>
     bool? PrefersDarkTheme() => null;
+
+    /// <summary>Raised when the desktop's theme changes, with the answer <see cref="PrefersDarkTheme"/> would now give:
+    /// true dark, false light, null not known. May be raised on any thread. The default never raises it.</summary>
+    // #281, part of #280: Linux raises it from the portal's SettingChanged signal (#282), the app applies it (#283).
+    event Action<bool?>? DesktopThemeChanged { add { } remove { } }
 }

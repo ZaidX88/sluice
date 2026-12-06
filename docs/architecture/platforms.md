@@ -182,6 +182,11 @@ public static class PlatformServices
   caller's user and group IDs match its own, so it would refuse a helper in Sluice's group.
   The reason: a Sluice with raised rights (capabilities on Linux, an elevated administrator on Windows) can't see the
   signed-in user's theme the usual way.
+- `DesktopThemeChanged` (#281, part of #280): raised when the desktop's theme changes, with the answer
+  `PrefersDarkTheme()` would now give (`true` dark, `false` light, `null` not known); it may be raised on any thread.
+  A default member whose `add`/`remove` do nothing, so `NoPlatform`, Windows and any platform that doesn't report
+  switches never raise it. Linux will raise it from the portal's `SettingChanged` signal (#282), and the desktop app
+  will apply each answer unless `--theme` is given (#283); until then the app keeps #279's fallbacks.
 
 ### 6.2 New `IPlatformServices` members
 

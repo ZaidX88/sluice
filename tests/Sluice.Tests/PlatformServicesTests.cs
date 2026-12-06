@@ -117,6 +117,21 @@ public class PlatformServicesTests
         Assert.Null(bare.PrefersDarkTheme());                                // a platform that doesn't implement it
     }
 
+    // #281: a platform that doesn't report theme switches accepts a subscriber and never calls it.
+    [Fact]
+    public void Theme_switches_are_not_reported_by_default()
+    {
+        var raised = false;
+        Action<bool?> handler = _ => raised = true;
+        foreach (IPlatformServices p in new IPlatformServices[] { new PlatformServices.NoPlatform(), new BarePlatform() })
+        {
+            p.DesktopThemeChanged += handler;
+            p.DesktopThemeChanged -= handler;
+            p.DesktopThemeChanged += handler;
+        }
+        Assert.False(raised);
+    }
+
     [Fact]
     public void Use_sets_the_platform_and_the_process_lookup_backend() => Restoring(() =>
     {

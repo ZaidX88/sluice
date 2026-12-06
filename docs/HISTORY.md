@@ -443,3 +443,6 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
 - Linux install guide: Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). A section
   "Updates through apt" in `docs/linux/INSTALL.md` shows how to add the signed repository on Ubuntu 24.04 or later
   (keyring in `/etc/apt/keyrings`, `signed-by`) so `apt upgrade` brings new releases, and how to stop using it.
+- `IPlatformServices.DesktopThemeChanged` (2026-12-06, #281, part of #280): an event a platform raises when the
+  desktop's theme changes, with the answer `PrefersDarkTheme()` would now give. A default member that never raises it,
+  so nothing changes yet; Linux (#282) and the app (#283) build on it.

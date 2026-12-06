@@ -12,6 +12,11 @@ are **Unreleased** together with the coming version's section, with the install 
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: a captured connection that stays idle for more than 10 minutes (an SSH session without keepalive, a pooled
+  database connection) is no longer cut; it keeps working through its tunnel however long it is quiet (#227).
+
 <!-- Add a line under one of these headings; create the heading if it isn't here yet:
 ### Added
 ### Changed

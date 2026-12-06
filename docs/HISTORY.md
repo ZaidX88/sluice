@@ -446,3 +446,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
 - `IPlatformServices.DesktopThemeChanged` (2026-12-06, #281, part of #280): an event a platform raises when the
   desktop's theme changes, with the answer `PrefersDarkTheme()` would now give. A default member that never raises it,
   so nothing changes yet; Linux (#282) and the app (#283) build on it.
+- Idle redirected connections kept (2026-12-06, #227): `PacketReflector.Sweep` dropped a flow after 10 minutes
+  without packets even while the relay's connection was open, so an idle SSH session's next segment went to the real
+  server and was reset. `IRedirectTable.Hold` (a default member that keeps nothing) lets `TransparentInbound` hold
+  the flow while it serves the connection; the reflector's sweep skips held flows. Linux's `FlowRecords` needs no
+  hold: nftables rewrites the packets there, and the record is only read when the connection is accepted.

@@ -116,8 +116,10 @@ from other threads are marshalled with `Dispatcher.UIThread.Post`.
   closes the old one and saves the setting; if it can't be opened, nothing changes and the page says why (#249,
   `settings-socks-port.png`).
 - **Capture:** `StartInterception` checks `CaptureUnavailableReason` and `HasCaptureRights`, calls
-  `OsPlatform.Current.CreateCapture(Engine)`, subscribes to `RelayUnreachable`, starts it and warms up tunnels;
-  `StopInterceptionAsync`. A profile edit that changes the UDP mode restarts capture (`NeedsRestartFor`).
+  `OsPlatform.Current.CreateCapture(Engine)`, subscribes to `RelayUnreachable`, starts it, gives its placeholder
+  addresses to `Engine.Placeholders` (so a SOCKS5 client that resolved a name through Sluice's DNS reaches that name,
+  #225) and warms up tunnels; `StopInterceptionAsync` and `StopInterceptionForCrash` clear `Engine.Placeholders`. A
+  profile edit that changes the UDP mode restarts capture (`NeedsRestartFor`).
 - **Elevation:** `RestartElevated` relaunches through UAC (`runas`) with `--intercept` (Windows only).
 - **Firewall:** `AllowThroughFirewall` adds the `netsh` allow rule, only from the banner button.
 - **Tunnel settings:** `ApplyTunnelSettings` sets `Backends.IdleTimeout`; `HostKeyLearned` writes SSH host keys into the

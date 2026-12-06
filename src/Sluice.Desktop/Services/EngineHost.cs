@@ -451,6 +451,7 @@ public sealed class EngineHost : IAsyncDisposable
             return ex.Message;
         }
         _interceptor = i;
+        Engine.Placeholders = i.FakeIps;   // SOCKS5 clients that resolve names themselves get placeholders (#225)
         StateChanged?.Invoke();
         Engine.WarmUpTunnels();   // connect the rules' tunnels now, not on the first captured connection
         return null;
@@ -461,6 +462,7 @@ public sealed class EngineHost : IAsyncDisposable
         if (_interceptor is null) return;
         var i = _interceptor;
         _interceptor = null;
+        Engine.Placeholders = null;
         await i.DisposeAsync();
         StateChanged?.Invoke();
     }
@@ -474,6 +476,7 @@ public sealed class EngineHost : IAsyncDisposable
     internal bool StopInterceptionForCrash(TimeSpan timeout)
     {
         if (Interlocked.Exchange(ref _interceptor, null) is not { } i) return true;
+        Engine.Placeholders = null;
         try { return Task.Run(async () => await i.DisposeAsync()).Wait(timeout); }
         catch (Exception) { return false; }
     }

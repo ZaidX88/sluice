@@ -234,9 +234,8 @@ Known environment-only failures ([core/FIXES.md §2](core/FIXES.md#2-tests-that-
 - `HappyEyeballsTests.DeadFirstAddress_DoesNotDelayTheWorkingOne` fails while a Sluice capture runs on the same machine.
 - Live sing-box tests are timing-sensitive under load; if one fails in a full run, rerun it alone
   (`--filter FullyQualifiedName~LiveSingBoxTests`).
-- **On Linux**, `RelayTests.SlowApp_DoesNotBlockUpstream_OnlyWithElasticBuffer` fails until
-  [issue #3](https://github.com/ZaidX88/sluice/issues/3) is fixed. Every Linux test must still pass. List the
-  failures you saw in the pull request.
+
+Every Linux test must still pass. List the failures you saw in the pull request.
 
 ### More test tools
 

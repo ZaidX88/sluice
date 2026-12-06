@@ -6,18 +6,23 @@ namespace Sluice.Tests;
 
 public class RelayTests
 {
-    /// <summary>Two connected loopback sockets.</summary>
+    /// <summary>Two connected loopback sockets with small kernel buffers.</summary>
     private static async Task<(Socket A, Socket B)> PairAsync()
     {
+        // Small buffers so "the reader is not reading" shows up quickly. They are set before the connection exists,
+        // on the listener (an accepted socket takes its sizes) and on the connecting socket: shrinking them on a
+        // connected socket makes Linux drop loopback segments (TcpExtTCPRcvQDrop), and the sender stalls for
+        // hundreds of milliseconds at a time even with the elastic buffer (#32, #33).
+        static void Small(Socket s) { s.ReceiveBufferSize = 16 * 1024; s.SendBufferSize = 16 * 1024; }
         using var l = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        Small(l);
         l.Bind(new IPEndPoint(IPAddress.Loopback, 0));
         l.Listen(1);
         var a = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        Small(a);
         var accept = l.AcceptAsync();
         await a.ConnectAsync(l.LocalEndPoint!);
         var b = await accept;
-        // Small kernel buffers so "the reader is not reading" shows up quickly.
-        foreach (var s in new[] { a, b }) { s.ReceiveBufferSize = 16 * 1024; s.SendBufferSize = 16 * 1024; }
         return (a, b);
     }
 

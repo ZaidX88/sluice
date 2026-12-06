@@ -37,7 +37,7 @@ unconfigured, without capture rights, until `sudo apt -f install`.
 with "Depends: dotnet-runtime-10.0 but it is not installable". There, and on **Debian** (which has no
 `dotnet-runtime-10.0` in its archive), use the tar.gz with `install.sh` below.
 
-Update by installing a newer `.deb` the same way. Uninstall with:
+Update by installing a newer `.deb` the same way, or let apt do it: see the next section. Uninstall with:
 
 ```bash
 sudo apt remove sluice     # or: sudo apt purge sluice
@@ -46,6 +46,25 @@ sudo apt remove sluice     # or: sudo apt purge sluice
 A running Sluice is closed first, so it takes its capture rules down itself. This removes the app, sing-box, the
 commands, the menu entry and the capture rights. Your profiles in
 `~/.config/Sluice` are kept. The .NET runtime and the other packages apt added stay until `sudo apt autoremove`.
+
+### Updates through apt: Sluice's apt repository
+
+The same .deb is also in Sluice's own signed apt repository, so `sudo apt upgrade` brings each new release. Add it
+once (Ubuntu 24.04 or later, as above):
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://zaidx88.github.io/sluice/apt/sluice-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/sluice-archive-keyring.gpg >/dev/null
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/sluice-archive-keyring.gpg] https://zaidx88.github.io/sluice/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/sluice.list
+sudo apt update
+sudo apt install sluice
+```
+
+The key only vouches for this repository (`signed-by`), not for Ubuntu's. To stop using the repository, delete
+`/etc/apt/sources.list.d/sluice.list` and `/etc/apt/keyrings/sluice-archive-keyring.gpg`; the installed Sluice stays
+until `sudo apt remove sluice`.
 
 The rest of this guide is the tar.gz.
 

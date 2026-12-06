@@ -440,6 +440,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   `stable`, component `main`, amd64), signed (`InRelease`, `Release.gpg`) with the armored key in the
   `APT_SIGNING_KEY` secret, and the public key next to it for `signed-by`. Without the secret the site is published
   alone. Checked in WSL with a throwaway key and a dummy package: apt finds it, and a tampered `InRelease` is refused.
+- Linux install guide: Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). A section
+  "Updates through apt" in `docs/linux/INSTALL.md` shows how to add the signed repository on Ubuntu 24.04 or later
+  (keyring in `/etc/apt/keyrings`, `signed-by`) so `apt upgrade` brings new releases, and how to stop using it.
 - Chocolatey package (2026-12-05, no issue: promotion work is tracked locally). `packaging/windows/chocolatey/` holds
   the `sluice` package: it downloads the release installer from GitHub, checks its SHA-256 and runs it silently;
   uninstalling runs Sluice's own uninstaller silently. A README explains packing, testing and pushing a new version;

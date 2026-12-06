@@ -16,6 +16,11 @@ public interface IRedirectTable
 {
     bool TryGetOriginal(IPEndPoint clientEndPoint, out OriginalDestination original);
 
+    /// <summary>Called by the listener for a connection it found with <see cref="TryGetOriginal"/>, while it relays
+    /// that connection; disposing the result says the connection has closed. A table that drops idle entries keeps
+    /// this one until then, however long the connection stays quiet (#227). The default keeps nothing.</summary>
+    IDisposable? Hold(IPEndPoint clientEndPoint) => null;
+
     static IPEndPoint Normalize(IPEndPoint ep) =>
         ep.Address.IsIPv4MappedToIPv6 ? new IPEndPoint(ep.Address.MapToIPv4(), ep.Port) : ep;
 }
@@ -36,6 +41,7 @@ public sealed class TransparentInbound(RoutingEngine engine, IPEndPoint bind, IR
             return;
         }
 
+        using var hold = table.Hold(remote);   // keep the redirect while the connection is open, even idle (#227)
         var pid = orig.ProcessId;
         var path = pid == 0 ? null : Platform.ProcessLookup.GetProcessPath(pid);
         var host = orig.Hostname ?? orig.Destination.Address.ToString();

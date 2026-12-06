@@ -155,6 +155,13 @@ public class EngineTests
         var entry = Assert.Single(engine.Tracker.Active);
         Assert.Equal($"127.0.0.1:{echo.Port}", entry.Target);
         Assert.Equal(Environment.ProcessId, entry.ProcessId);
+
+        // #227: the listener holds the redirect while the connection is open and releases it once it closes.
+        Assert.Equal(1, table.Holds);
+        c.Close();
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (table.Holds != 0 && DateTime.UtcNow < until) await Task.Delay(20);
+        Assert.Equal(0, table.Holds);
     }
 
 
@@ -167,5 +174,19 @@ public class EngineTests
         public ConcurrentDictionary<IPEndPoint, OriginalDestination> Map { get; } = new();
         public bool TryGetOriginal(IPEndPoint clientEndPoint, out OriginalDestination original) =>
             Map.TryGetValue(clientEndPoint, out original!);
+
+        private int _holds;
+        public int Holds => Volatile.Read(ref _holds);
+
+        public IDisposable? Hold(IPEndPoint clientEndPoint)
+        {
+            Interlocked.Increment(ref _holds);
+            return new Released(() => Interlocked.Decrement(ref _holds));
+        }
+
+        private sealed class Released(Action release) : IDisposable
+        {
+            public void Dispose() => release();
+        }
     }
 }

@@ -30,6 +30,7 @@ public sealed class PacketReflector : IRedirectTable
         public required int ProcessId { get; init; }
         public required bool Redirect { get; init; }
         public long LastSeenTicks;
+        public int Holds;   // open relay connections on this flow (#227): Sweep keeps it while any are open
     }
 
     private readonly ConcurrentDictionary<IPEndPoint, Flow> _flows = new();
@@ -131,6 +132,30 @@ public sealed class PacketReflector : IRedirectTable
         return false;
     }
 
+    /// <summary>
+    /// Keeps a redirected flow while the relay serves its connection: an idle connection (an SSH session without
+    /// keepalive, a pooled database connection) sends no packets, so <see cref="Sweep"/> would otherwise drop the flow
+    /// and the app's next segment would go to the real server, which answers RST (#227).
+    /// </summary>
+    public IDisposable? Hold(IPEndPoint clientEndPoint)
+    {
+        if (!_flows.TryGetValue(IRedirectTable.Normalize(clientEndPoint), out var f) || !f.Redirect) return null;
+        Interlocked.Increment(ref f.Holds);
+        return new Release(f);
+    }
+
+    private sealed class Release(Flow flow) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) != 0) return;
+            Touch(flow);   // the closing FIN/ACK exchange still needs the flow; Sweep drops it once that is idle
+            Interlocked.Decrement(ref flow.Holds);
+        }
+    }
+
     /// <summary>Remote addresses of the redirected flows still in the table (to keep their later packets captured).</summary>
     public HashSet<IPAddress> RedirectedRemotes()
     {
@@ -140,13 +165,14 @@ public sealed class PacketReflector : IRedirectTable
         return set;
     }
 
-    /// <summary>Drop flows idle for longer than <paramref name="idle"/>.</summary>
+    /// <summary>Drop flows idle for longer than <paramref name="idle"/>, except those whose relay connection is still
+    /// open (<see cref="Hold"/>).</summary>
     public int Sweep(TimeSpan idle)
     {
         var cutoff = DateTime.UtcNow.Ticks - idle.Ticks;
         var removed = 0;
         foreach (var (k, f) in _flows)
-            if (Interlocked.Read(ref f.LastSeenTicks) < cutoff && _flows.TryRemove(k, out _))
+            if (Volatile.Read(ref f.Holds) == 0 && Interlocked.Read(ref f.LastSeenTicks) < cutoff && _flows.TryRemove(k, out _))
                 removed++;
         return removed;
     }

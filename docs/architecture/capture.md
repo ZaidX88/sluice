@@ -80,6 +80,9 @@ They follow the same model:
   `EngineHost.AllowThroughFirewall` (a `netsh advfirewall` rule for this executable), only when the user presses it.
 - `WarnAboutConflicts` logs when another traffic redirector is running (it would capture connections before WinDivert).
 - `SweepLoop` also saves fake IPs, expires idle reflector flows (10 min) and UDP flows (60 s), and logs counters at Debug.
+  A reflector flow whose relay connection is still open is never expired, however long it is quiet (#227):
+  `TransparentInbound` takes `IRedirectTable.Hold` for each connection it serves and releases it when the connection
+  closes; the flow is then expired once the closing packets are idle.
 - Stopping (`DisposeAsync`) shuts all handles, joins the threads, stops the relay and `WinDivertUdp`, saves fake IPs, removes
   `HostResolver`, and flushes the OS DNS cache if fakes were handed out.
 

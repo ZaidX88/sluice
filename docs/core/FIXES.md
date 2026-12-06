@@ -28,8 +28,13 @@ Normal, one short line per distinct error, repeats collapsed.
   time, e.g. `Udp_EchoThroughTunnel(vless-grpc)`, `Hysteria2WithObfs`, `Checker_WorksThroughSingBox…`,
   `Udp_EchoThroughTunnel(ss)`, `Lifecycle_IdleStop_ThenRestartOnUse`, `BusyTunnel_FailedCheck_IsNotRestarted`) sometimes
   fail, often at start-up with "the tunnel started but no test connection through it worked", while
-  `--filter FullyQualifiedName~LiveSingBoxTests` passes on its own. Give their waits more headroom, or run the live
-  class without parallelisation (`[Collection]` with `DisableParallelization`) (#41).
+  `--filter FullyQualifiedName~LiveSingBoxTests` passes on its own. **Fixed** (#41, 2026-12-07): the main cause was
+  the test server's port for Shadowsocks, which sing-box listens on for TCP *and* UDP: it was only checked free for
+  TCP, and Windows reserves UDP port ranges for Hyper-V and WSL (`netsh int ipv4 show excludedportrange udp`) that TCP
+  doesn't share, so the server sometimes exited at start ("bind: … forbidden by its access permissions") and every
+  test of that run failed. The port is now checked free for both. The live class also runs on its own
+  (`[Collection]` with `DisableParallelization`), the set-up waits up to 15 s for every TCP inbound, and a server that
+  doesn't start fails with its own output. Five full `Sluice.Windows.slnf` runs in a row then had no live failure.
 - **On Linux, 13 of 276 tests failed** (real machine, Ubuntu 26.04; every Linux test passed):
   - 12 assumed Windows ([issue #2](https://github.com/ZaidX88/sluice/issues/2), **fixed**): DPAPI modes, `C:\…\*.exe`
     application paths, `EngineTests.LoopPrevention_LocalProxyHostGoesDirect` (starts `powershell.exe`) and

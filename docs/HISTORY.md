@@ -477,3 +477,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   the elastic buffer stalled and failed every run. The sizes are now set on the listener (accepted sockets take them)
   and on the connecting socket before `ConnectAsync`. Passes on Windows and on Linux (WSL2 Ubuntu 24.04); the case
   without the elastic buffer still blocks. `Relay.cs` is unchanged.
+- Reliable live sing-box tests (2026-12-07, #41, tests only): the test server's Shadowsocks inbound listens on TCP and
+  UDP, but its port was only checked free for TCP; Windows reserves UDP ranges for Hyper-V and WSL, so sing-box
+  sometimes exited at start and the whole live class failed. `FreeTcpAndUdpPort` checks both. `LiveSingBoxTests`
+  now runs without parallelisation, waits up to 15 s for every TCP inbound (it waited for one, 5 s), and reports the
+  server's exit code and output when it doesn't start. Five full runs in a row on Windows: no live failure.

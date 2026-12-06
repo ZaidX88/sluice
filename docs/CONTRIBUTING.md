@@ -232,8 +232,6 @@ Platform guides: [linux/BUILD.md](linux/BUILD.md), [windows/BUILD.md](windows/BU
 
 Known environment-only failures ([core/FIXES.md §2](core/FIXES.md#2-tests-that-depend-on-the-developer-machine)):
 - `HappyEyeballsTests.DeadFirstAddress_DoesNotDelayTheWorkingOne` fails while a Sluice capture runs on the same machine.
-- Live sing-box tests are timing-sensitive under load; if one fails in a full run, rerun it alone
-  (`--filter FullyQualifiedName~LiveSingBoxTests`).
 
 Every Linux test must still pass. List the failures you saw in the pull request.
 

@@ -443,3 +443,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
 - Linux install guide: Sluice's apt repository (2026-12-05, no issue: promotion work is tracked locally). A section
   "Updates through apt" in `docs/linux/INSTALL.md` shows how to add the signed repository on Ubuntu 24.04 or later
   (keyring in `/etc/apt/keyrings`, `signed-by`) so `apt upgrade` brings new releases, and how to stop using it.
+- Chocolatey package (2026-12-05, no issue: promotion work is tracked locally). `packaging/windows/chocolatey/` holds
+  the `sluice` package: it downloads the release installer from GitHub, checks its SHA-256 and runs it silently;
+  uninstalling runs Sluice's own uninstaller silently. A README explains packing, testing and pushing a new version;
+  pushing from the release workflow is #330. Not pushed to chocolatey.org yet (needs the owner's API key).

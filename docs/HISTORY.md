@@ -457,3 +457,6 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   the property) and `RoutingEngine.Placeholders` let `HandleAsync` map a placeholder the running capture handed out
   back to its name; unknown ones still reset, with a log line that no longer blames a restart only. The CLI sets it
   when capture starts; the desktop app's `EngineHost` follows in a UI pull request.
+- Placeholders over SOCKS5 in the desktop app (2026-12-06, #225, UI part): `EngineHost.StartInterception` gives the
+  capture's `FakeIps` to `Engine.Placeholders`; both stop paths clear it. With the Core part (#339), `curl --socks5`
+  through the app's SOCKS5 listener works while capture runs.

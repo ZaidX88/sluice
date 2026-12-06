@@ -482,3 +482,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   sometimes exited at start and the whole live class failed. `FreeTcpAndUdpPort` checks both. `LiveSingBoxTests`
   now runs without parallelisation, waits up to 15 s for every TCP inbound (it waited for one, 5 s), and reports the
   server's exit code and output when it doesn't start. Five full runs in a row on Windows: no live failure.
+- CI (2026-12-07, #72, part of #51): `.github/workflows/ci.yml` builds the Windows and the Linux app and runs
+  `Sluice.Windows.slnf` on `windows-latest` and `Sluice.Linux.slnf` on `ubuntu-latest` for every pull request to
+  `main` and every push to it (`pull_request`, read-only, no secrets). NuGet and the pinned binaries in `.deps/` are
+  cached; `.trx` results are kept when a job fails. The jobs `Build and test (Windows)` and `Build and test (Linux)`
+  became required checks on `main`.

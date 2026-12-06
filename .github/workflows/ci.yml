@@ -1,0 +1,88 @@
+# Build and test on Windows and Linux (#72, part of #51; docs/CONTRIBUTING.md → Building and testing).
+#
+# Runs on every pull request to main and every push to main. The job names are what the ruleset "main: required
+# checks" requires (#51's Coordination), so don't rename them.
+#
+# pull_request, not pull_request_target: the jobs build and run the pull request's own code, so they get no secrets
+# and only read access. The build fetches the pinned sing-box and WinDivert (build/Dependencies.targets, SHA-256
+# checked) into .deps/, which is cached on the pins; NuGet packages are cached on the project files.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+jobs:
+
+  windows:
+    name: Build and test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Cache NuGet packages and pinned binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            .deps
+          key: ci-windows-${{ hashFiles('build/Dependencies.targets', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: ci-windows-
+      - name: Build the Windows app
+        run: dotnet build src/Sluice.Desktop -f net10.0-windows10.0.19041.0
+      - name: Test (shared + Windows)
+        run: dotnet test Sluice.Windows.slnf --logger trx --results-directory TestResults
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows
+          path: TestResults/
+          retention-days: 14
+
+  linux:
+    name: Build and test (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Cache NuGet packages and pinned binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            .deps
+          key: ci-linux-${{ hashFiles('build/Dependencies.targets', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: ci-linux-
+      - name: Build the Linux app
+        run: dotnet build src/Sluice.Desktop -f net10.0
+      - name: Test (shared + Linux)
+        run: dotnet test Sluice.Linux.slnf --logger trx --results-directory TestResults
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-linux
+          path: TestResults/
+          retention-days: 14

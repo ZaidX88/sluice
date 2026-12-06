@@ -155,7 +155,10 @@ public class SingBoxConfigTests
 /// End to end: a throwaway sing-box *server* on 127.0.0.1 with every protocol, and Sluice's client side
 /// (TunnelBackends → sing-box client → server → echo). Runs when sing-box.exe is next to the tests
 /// (scripts/get-sing-box.ps1); REALITY additionally needs internet (SLUICE_TEST_INTERNET=1).
+/// Runs alone, not alongside the rest of the suite (#41): under a full run's load, sing-box servers and clients
+/// started in parallel with everything else missed the tests' start-up waits now and then.
 /// </summary>
+[Collection(nameof(LiveSingBoxTests))]
 public class LiveSingBoxTests : IAsyncLifetime
 {
     private static readonly string Exe = Path.Combine(AppContext.BaseDirectory, "sing-box.exe");
@@ -190,6 +193,26 @@ public class LiveSingBoxTests : IAsyncLifetime
         return port;
     }
 
+    /// <summary>
+    /// A port free for TCP and for UDP, for inbounds that listen on both (Shadowsocks). A free TCP port isn't enough:
+    /// Windows reserves UDP port ranges for Hyper-V and WSL (<c>netsh int ipv4 show excludedportrange udp</c>) that
+    /// TCP doesn't share, and sing-box then exits with "bind: … forbidden by its access permissions" (#41).
+    /// </summary>
+    private static int FreeTcpAndUdpPort()
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            var port = FreePort();
+            try
+            {
+                using var u = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+                return port;
+            }
+            catch (SocketException) { /* reserved or taken for UDP: try another */ }
+        }
+        throw new InvalidOperationException("no port free for both TCP and UDP");
+    }
+
     public async Task InitializeAsync()
     {
         if (!Enabled) return;
@@ -205,7 +228,8 @@ public class LiveSingBoxTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(_dir, "cert.pem"), cert);
         File.WriteAllText(Path.Combine(_dir, "key.pem"), key);
 
-        foreach (var n in new[] { "ss", "vmess", "vless-grpc", "trojan", "vless-reality" }) _ports[n] = FreePort();
+        _ports["ss"] = FreeTcpAndUdpPort();   // Shadowsocks listens on TCP and UDP
+        foreach (var n in new[] { "vmess", "vless-grpc", "trojan", "vless-reality" }) _ports[n] = FreePort();
         foreach (var n in new[] { "hy2", "tuic" }) _ports[n] = FreePort(ProtocolType.Udp);
 
         JsonObject Tls() => new() { ["enabled"] = true, ["certificate_path"] = Path.Combine(_dir, "cert.pem"), ["key_path"] = Path.Combine(_dir, "key.pem") };
@@ -275,14 +299,29 @@ public class LiveSingBoxTests : IAsyncLifetime
         psi.ArgumentList.Add("-c");
         psi.ArgumentList.Add(path);
         _server = Process.Start(psi)!;
+        var output = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        _server.ErrorDataReceived += (_, e) => { if (e.Data is { } l) output.Enqueue(l); };
+        _server.OutputDataReceived += (_, e) => { if (e.Data is { } l) output.Enqueue(l); };
         _server.BeginErrorReadLine();
         _server.BeginOutputReadLine();
-        for (var i = 0; i < 100; i++)   // wait for the TCP inbounds
-        {
-            using var c = new TcpClient();
-            try { await c.ConnectAsync(IPAddress.Loopback, _ports["trojan"]); break; }
-            catch (SocketException) { await Task.Delay(50); }
-        }
+        // Wait until every TCP inbound accepts (up to 15 s), not just the first: a test must not race the server's
+        // start-up (#41). The UDP inbounds (hy2, tuic) start with the same process.
+        var until = DateTime.UtcNow.AddSeconds(15);
+        foreach (var name in new[] { "ss", "vmess", "vless-grpc", "trojan", "vless-reality" })
+            while (true)
+            {
+                using var c = new TcpClient();
+                try { await c.ConnectAsync(IPAddress.Loopback, _ports[name]); break; }
+                catch (SocketException) when (DateTime.UtcNow < until && !_server.HasExited) { await Task.Delay(50); }
+                catch (SocketException ex)
+                {
+                    // Say why, so a failure in CI can be read without rerunning it.
+                    var state = _server.HasExited ? $"sing-box exited with code {_server.ExitCode}" : "sing-box still running";
+                    throw new InvalidOperationException(
+                        $"the test server's {name} inbound (127.0.0.1:{_ports[name]}) never accepted ({ex.SocketErrorCode}); {state}. " +
+                        "Its output:\n" + string.Join("\n", output.TakeLast(20)), ex);
+                }
+            }
     }
 
     public async Task DisposeAsync()
@@ -732,3 +771,7 @@ public class LiveSingBoxTests : IAsyncLifetime
         catch (ArgumentException) { return true; }   // already gone
     }
 }
+
+/// <summary>The live sing-box tests run on their own, not in parallel with other test classes (#41).</summary>
+[CollectionDefinition(nameof(LiveSingBoxTests), DisableParallelization = true)]
+public sealed class LiveSingBoxCollection;

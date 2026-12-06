@@ -46,6 +46,16 @@ public sealed class RoutingEngine : IAsyncDisposable
     /// <summary>Tunnel and chain routes that can't reach IPv6 destinations; the captures refuse IPv6 through them.</summary>
     public Ipv6Fallback Ipv6Fallback { get; } = new();
 
+    private volatile Dns.FakeIpPool? _placeholders;
+
+    /// <summary>
+    /// The running capture's placeholder addresses (<see cref="Interception.ITrafficCapture.FakeIps"/>), or null when
+    /// capture is off. A connection whose address is one of them (a local SOCKS5 client that looked the name up itself
+    /// while capture runs, and so got a placeholder) goes to the name it stands for (#225). Set by whoever starts and
+    /// stops the capture.
+    /// </summary>
+    public Dns.FakeIpPool? Placeholders { get => _placeholders; set => _placeholders = value; }
+
     private readonly Timer _relayLog;
 
     public RoutingEngine(Profile profile, ConnectionTracker? tracker = null)
@@ -214,7 +224,7 @@ public sealed class RoutingEngine : IAsyncDisposable
         if (_staleReported.Count > 1000)
             foreach (var (k, v) in _staleReported) if (now - v > TimeSpan.FromMinutes(1)) _staleReported.TryRemove(k, out _);
         Tracker.Write(LogLevel.Normal,
-            $"{name} ({req.ProcessId}) - {req.Host}:{req.Port} reset: a placeholder address from before Sluice restarted; the app will look the name up again");
+            $"{name} ({req.ProcessId}) - {req.Host}:{req.Port} reset: a placeholder address Sluice doesn't know (from before Sluice restarted, or capture is off); the app will look the name up again");
     }
 
     /// <summary>Closes with RST, so the app sees a failure at once rather than an orderly empty reply.</summary>
@@ -296,15 +306,22 @@ public sealed class RoutingEngine : IAsyncDisposable
     /// <summary>Serve one application connection end to end. Never throws; owns <paramref name="app"/>.</summary>
     public async Task HandleAsync(Socket app, InboundRequest req, IInboundReply reply, CancellationToken ct)
     {
-        // A fake address Sluice doesn't know (an app's DNS cache from before Sluice restarted) leads nowhere: reset the
-        // connection at once, so the app looks the name up again, instead of sending 198.18.x.x into a tunnel (where it
-        // would hang for the connect timeout and make a healthy tunnel look dead).
+        // A placeholder address goes to the name it stands for when the running capture handed it out (#225: a local
+        // SOCKS5 client that resolves names itself). One Sluice doesn't know (an app's DNS cache from before Sluice
+        // restarted, or from a capture that has stopped) leads nowhere: reset the connection at once, so the app looks
+        // the name up again, instead of sending 198.18.x.x into a tunnel (where it would hang for the connect timeout
+        // and make a healthy tunnel look dead).
         if (IPAddress.TryParse(req.Host, out var hostIp) && FakeIpPool.IsFake(hostIp))
         {
-            ReportStaleFake(req);
-            try { await reply.FailAsync(new IOException("stale placeholder address"), ct); } catch (Exception) { /* app gone */ }
-            ResetConnection(app);
-            return;
+            if (Placeholders is { } pool && pool.TryGetHost(hostIp, out var name))
+                req = req with { Host = name };
+            else
+            {
+                ReportStaleFake(req);
+                try { await reply.FailAsync(new IOException("stale placeholder address"), ct); } catch (Exception) { /* app gone */ }
+                ResetConnection(app);
+                return;
+            }
         }
 
         var state = _state;

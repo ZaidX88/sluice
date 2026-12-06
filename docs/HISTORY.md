@@ -451,3 +451,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   server and was reset. `IRedirectTable.Hold` (a default member that keeps nothing) lets `TransparentInbound` hold
   the flow while it serves the connection; the reflector's sweep skips held flows. Linux's `FlowRecords` needs no
   hold: nftables rewrites the packets there, and the record is only read when the connection is accepted.
+- Placeholders over SOCKS5 (2026-12-06, #225, Core part): a local SOCKS5 client that resolves names itself while
+  capture runs got a 198.18.x placeholder from Sluice's DNS and sent it as a literal; the engine took it for one from
+  before a restart and reset the connection. `ITrafficCapture.FakeIps` (a default member; both captures already had
+  the property) and `RoutingEngine.Placeholders` let `HandleAsync` map a placeholder the running capture handed out
+  back to its name; unknown ones still reset, with a log line that no longer blames a restart only. The CLI sets it
+  when capture starts; the desktop app's `EngineHost` follows in a UI pull request.

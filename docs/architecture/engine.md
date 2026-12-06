@@ -56,7 +56,11 @@ remembers such routes:
   the SYN). IPv4 and hostname targets are never refused.
 
 `InboundRequest(Host, Port, ProcessId, ProcessPath)` is what every listener hands in. `Host` is a hostname when one is
-known (SOCKS5 with a name, or a fake IP mapped back), otherwise the IP as text.
+known, otherwise the IP as text. `TransparentInbound` gets the name from the capture's redirect table (a fake IP mapped
+back); SOCKS5 passes on what the client sent, a name or an address. An address in the placeholder range is mapped back
+by `HandleAsync` itself when the running capture handed it out (`RoutingEngine.Placeholders`, #225: a SOCKS5 client
+such as `curl --socks5` that resolved the name through Sluice's DNS); any other placeholder is reset at once
+(`ReportStaleFake`), so the app looks the name up again.
 
 ## Rules: `Rules/RuleEngine.cs`
 
@@ -150,8 +154,10 @@ The flow is drawn in [ARCHITECTURE.md](../ARCHITECTURE.md#the-dns-path).
 | `DnsResolver` | Sluice's stub resolver: UDP from one fixed local port to the system's DNS servers (`SystemDnsServers()`: active non-loopback interfaces, IPv4 first; Linux capture passes `LinuxDnsServer.UpstreamServers` instead), A then AAAA, 60 s cache, 3 s timeout per server. Falls back to the OS resolver (filtering out fake answers) when no server is known. |
 | `DnsMessage` | Minimal RFC 1035 wire format: parse a one-question query, build answers and queries, read A/AAAA replies. |
 
-The capture owns these objects (one `FakeIpPool`, `DnsResolver`, `DnsRedirector` per capture run); the engine only
-sees `HostResolver`. When capture is off, fake IPs are not handed out and Sluice resolves through the OS.
+The capture owns these objects (one `FakeIpPool`, `DnsResolver`, `DnsRedirector` per capture run); the engine sees
+`HostResolver`, and the pool through `ITrafficCapture.FakeIps`, which whoever starts the capture gives to
+`RoutingEngine.Placeholders` and clears when it stops (the CLI; the desktop app's `EngineHost`). When capture is off,
+fake IPs are not handed out and Sluice resolves through the OS.
 
 ## UDP
 

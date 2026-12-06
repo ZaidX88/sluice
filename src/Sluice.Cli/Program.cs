@@ -143,6 +143,7 @@ static async Task<int> RunEngineAsync(string[] args)
         try
         {
             interceptor.Start();
+            engine.Placeholders = interceptor.FakeIps;   // SOCKS5 clients that resolve names themselves get placeholders (#225)
             engine.WarmUpTunnels();
         }
         catch (Exception ex)

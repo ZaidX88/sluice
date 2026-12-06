@@ -1,6 +1,6 @@
 #!/bin/bash
 # Prints the GitHub Release notes for a version (#74): its section of CHANGELOG.md, without the heading and without
-# HTML comments, then where to get and how to install the packages.
+# HTML comments, then where to get and how to install the packages, and a line asking for a star.
 #
 #   scripts/release-notes.sh <version> [prerelease: true|false] [CHANGELOG.md]
 #
@@ -86,4 +86,6 @@ cat <<EOF
 
 On Ubuntu, install the .deb with \`sudo apt install ./sluice_${VERSION}_amd64.deb\` (with the \`./\`, not \`dpkg -i\`),
 so apt brings in the .NET runtime too. Each file has a \`.sha256\` next to it to check the download.
+
+If Sluice is useful to you, a ★ on [GitHub](https://github.com/$REPO) helps others find it.
 EOF

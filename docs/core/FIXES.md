@@ -41,8 +41,9 @@ Normal, one short line per distinct error, repeats collapsed.
     ([issue #3](https://github.com/ZaidX88/sluice/issues/3)). The Linux investigation (#32, closed) found that the
     relay is fine: `RelayTests.PairAsync` shrinks the socket buffers to 16 KB *after* connecting, which makes Linux drop
     loopback segments (`TcpExtTCPRcvQDrop`), so the sender stalls; with the same sizes set before connecting, the 4 MB
-    drains in 0.02 s. **To do** (#33, test only): set the buffer sizes before the connection exists, and check the
-    `expectDrained: false` case still blocks without the elastic buffer.
+    drains in 0.02 s. **Fixed** (#33, 2026-12-07, test only): `PairAsync` sets the sizes on the listener and the
+    connecting socket before connecting. On WSL2 Ubuntu 24.04 (kernel 6.6) the 4 MB case went from failing every run
+    (3 s stall) to passing in 24–77 ms; the `expectDrained: false` case still blocks without the elastic buffer.
 
 ## 3. Health check restarts a busy tunnel — fixed
 

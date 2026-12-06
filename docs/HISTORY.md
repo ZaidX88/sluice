@@ -472,3 +472,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   all, and the cache is capped at `MaxCacheEntries` (1000): expired entries go first, then the soonest to expire.
   `TunnelConnector.OpenTcpAsync` turns a timeout of the OS resolver into a `TimeoutException` too (SOCKS reply 6, not
   1), as it already did for Sluice's resolver.
+- Relay test on Linux (2026-12-07, #33, test only): `RelayTests.PairAsync` shrank the socket buffers to 16 KB after
+  connecting, which makes Linux drop loopback segments, so `SlowApp_DoesNotBlockUpstream_OnlyWithElasticBuffer` with
+  the elastic buffer stalled and failed every run. The sizes are now set on the listener (accepted sockets take them)
+  and on the connecting socket before `ConnectAsync`. Passes on Windows and on Linux (WSL2 Ubuntu 24.04); the case
+  without the elastic buffer still blocks. `Relay.cs` is unchanged.

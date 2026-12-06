@@ -136,6 +136,10 @@ public class ShareLinkTests
     [InlineData("vless://b831381d-6324-4d53-ad4f-8cda48b30811@x:443?type=kcp", "kcp")]
     [InlineData("vmess://!!!", "base64")]
     [InlineData("vless://b831381d-6324-4d53-ad4f-8cda48b30811@:443", "server")]
+    [InlineData("vmess://WzFd", "JSON object")]                                                  // #228: base64 of [1]
+    [InlineData("vless://b831381d-6324-4d53-ad4f-8cda48b30811@[2001:db8::1]:99999999999", "port")]  // #228: port overflows
+    [InlineData("vless://b831381d-6324-4d53-ad4f-8cda48b30811@[2001:db8::1]:", "port")]
+    [InlineData("vless://b831381d-6324-4d53-ad4f-8cda48b30811@[2001:db8::1:443", "server")]
     public void UnusableLinks_GiveReasons(string link, string reason)
     {
         var r = ShareLinks.Parse(link);
@@ -195,6 +199,27 @@ public class SubscriptionTests
 {
     private const string U1 = "11111111-1111-1111-1111-111111111111";
     private const string U2 = "22222222-2222-2222-2222-222222222222";
+
+    [Fact]
+    public void ImportLinks_OneBadLink_DoesNotAbortTheRest()
+    {
+        // #228: these two used to throw out of the whole import.
+        var p = Profile.CreateDefault();
+        var r = Subscriptions.ImportLinks(p,
+            $"vless://{U1}@a.example:443#A\nvmess://WzFd\nvless://{U1}@[2001:db8::1]:99999999999#B\ntrojan://p@b.example:443#C");
+        Assert.Equal(["A", "C"], r.Added.Select(t => t.Label));
+        Assert.Equal(2, r.Warnings.Count);
+    }
+
+    [Theory]
+    [InlineData("[2001:db8::1]:443", "2001:db8::1", 443)]
+    [InlineData("[2001:db8::1]", "2001:db8::1", 8080)]
+    [InlineData("[2001:db8::1]:99999999999", "2001:db8::1", 0)]   // #228: no exception, port 0 = invalid
+    [InlineData("[2001:db8::1]:x", "2001:db8::1", 0)]
+    [InlineData("[2001:db8::1", "[2001:db8::1", 8080)]
+    [InlineData("host.example:1080", "host.example", 1080)]
+    public void SplitHostPort_NeverThrows(string s, string host, int port) =>
+        Assert.Equal((host, port), Sluice.Core.Tunnels.TunnelTransport.SplitHostPort(s, 8080));
 
     [Fact]
     public void ImportLinks_AddsNewTunnels_SkipsDuplicates()

@@ -460,3 +460,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
 - Placeholders over SOCKS5 in the desktop app (2026-12-06, #225, UI part): `EngineHost.StartInterception` gives the
   capture's `FakeIps` to `Engine.Placeholders`; both stop paths clear it. With the Core part (#339), `curl --socks5`
   through the app's SOCKS5 listener works while capture runs.
+- One bad link no longer aborts an import (2026-12-06, #228): `ShareLinks.Parse` caught only some exception types, so
+  `vmess://` JSON that isn't an object (`AsObject` threw `InvalidOperationException`) or `[2001:db8::1]:99999999999`
+  (`int.Parse` overflow in `TunnelTransport.SplitHostPort`) threw out of the whole import or refresh. `Parse` now
+  turns any failure but out-of-memory into an invalid line; the vmess check says the JSON isn't an object;
+  `SplitHostPort` never throws (a bad bracketed port gives 0, a missing `]` keeps the text as the host), which also
+  covers the tunnel dialog's remote-proxy check.

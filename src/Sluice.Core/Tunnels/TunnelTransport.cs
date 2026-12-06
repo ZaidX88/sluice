@@ -210,8 +210,11 @@ public static class TunnelTransport
         if (s.StartsWith('['))
         {
             var end = s.IndexOf(']');
+            if (end < 0) return (s, defaultPort);   // no closing bracket: not a valid host, callers reject it
             var h = s[1..end];
-            return end + 2 < s.Length && s[end + 1] == ':' ? (h, int.Parse(s[(end + 2)..])) : (h, defaultPort);
+            if (end + 1 >= s.Length || s[end + 1] != ':') return (h, defaultPort);
+            // A port that isn't a number or doesn't fit gives 0, which callers treat as invalid (#228).
+            return (h, int.TryParse(s[(end + 2)..], out var bp) ? bp : 0);
         }
         var colon = s.LastIndexOf(':');
         return colon > 0 && s.IndexOf(':') == colon && int.TryParse(s[(colon + 1)..], out var p) ? (s[..colon], p) : (s, defaultPort);

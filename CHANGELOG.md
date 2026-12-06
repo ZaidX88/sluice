@@ -18,6 +18,9 @@ are **Unreleased** together with the coming version's section, with the install 
   database connection) is no longer cut; it keeps working through its tunnel however long it is quiet (#227).
 - A program that uses Sluice's local SOCKS5 server and looks names up itself (`curl --socks5`) is no longer reset
   while capture is on: the placeholder address it got from Sluice's DNS goes to the right name (#225).
+- One unusable link in a subscription or a pasted list (a `vmess://` link whose JSON isn't an object, an IPv6
+  server with an impossible port) no longer stops the whole import or refresh: the other links are imported and the
+  bad one is reported (#228).
 
 <!-- Add a line under one of these headings; create the heading if it isn't here yet:
 ### Added

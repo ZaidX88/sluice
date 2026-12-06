@@ -92,4 +92,35 @@ public class StaleFakeAddressTests
         Assert.Null(upstream.LastTarget);                   // the tunnel was never asked to reach 198.18.x.x
         lock (log) Assert.Contains(log, m => m.Contains("198.18.3.4:443 reset") && m.Contains("placeholder"));
     }
+
+    // #225: a local SOCKS5 client that resolves names itself while capture runs sends the capture's placeholder; the
+    // engine maps it back to the name, so the tunnel gets the name. A placeholder the capture doesn't know still resets.
+    [Fact]
+    public async Task Placeholder_from_the_running_capture_goes_to_its_name()
+    {
+        await using var upstream = new Socks5TestServer();
+        var profile = Profile.CreateDefault();
+        profile.Tunnels.Add(new Tunnel { Id = 100, Type = TunnelType.Socks5, Address = "127.0.0.1", Port = upstream.Port });
+        profile.Rules.First(r => r.IsDefault).Action = RuleAction.ViaTunnel(100);
+        var pool = new FakeIpPool();
+        var placeholder = pool.GetOrAdd("app.example");
+        var engine = new RoutingEngine(profile) { Placeholders = pool };
+        await using var inbound = new Socks5Inbound(engine, new IPEndPoint(IPAddress.Loopback, 0));
+        inbound.Start();
+
+        using (var c = new System.Net.Sockets.TcpClient())
+        {
+            await c.ConnectAsync(inbound.LocalEndPoint);
+            await ProxyHandshake.Socks5Async(c.GetStream(), placeholder.ToString(), 443, null, null, CancellationToken.None);
+        }
+        Assert.Equal("app.example:443", upstream.LastTarget);
+
+        await Assert.ThrowsAsync<ProxyException>(async () =>   // in the range, but not one the capture handed out
+        {
+            using var c = new System.Net.Sockets.TcpClient();
+            await c.ConnectAsync(inbound.LocalEndPoint);
+            await ProxyHandshake.Socks5Async(c.GetStream(), "198.19.200.1", 443, null, null, CancellationToken.None);
+        });
+        Assert.Equal("app.example:443", upstream.LastTarget);   // the tunnel was not asked again
+    }
 }

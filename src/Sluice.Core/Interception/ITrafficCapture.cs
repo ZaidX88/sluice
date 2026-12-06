@@ -1,3 +1,4 @@
+using Sluice.Core.Dns;
 using Sluice.Core.Profiles;
 
 namespace Sluice.Core.Interception;
@@ -16,4 +17,8 @@ public interface ITrafficCapture : IAsyncDisposable
 
     /// <summary>Raised once when connections are redirected but none reaches Sluice (a firewall drops them).</summary>
     event Action? RelayUnreachable;
+
+    /// <summary>The placeholder addresses (198.18.0.0/15) this capture hands out for names, or null when it hands out
+    /// none. Whoever starts the capture gives it to <see cref="Engine.RoutingEngine.Placeholders"/> (#225).</summary>
+    FakeIpPool? FakeIps => null;
 }

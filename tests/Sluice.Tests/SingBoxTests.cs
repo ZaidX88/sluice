@@ -648,10 +648,23 @@ public class LiveSingBoxTests : IAsyncLifetime
         RestartOnNetworkChange = false,
     };
 
+    /// <summary>
+    /// Waits until the tunnel reaches <paramref name="state"/>, now or through a status change. Watching the events,
+    /// not polling the current state: a restart can pass through Reconnecting into Connecting between two polls (#346).
+    /// </summary>
     private static async Task WaitForState(TunnelBackends b, int id, SessionState state, int seconds = 20)
     {
-        for (var i = 0; i < seconds * 5 && b.GetStatus(id).State != state; i++) await Task.Delay(200);
-        Assert.Equal(state, b.GetStatus(id).State);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChange(Tunnel t, SessionStatus st) { if (t.Id == id && st.State == state) reached.TrySetResult(); }
+        b.StatusChanged += OnChange;
+        try
+        {
+            if (b.GetStatus(id).State == state) return;
+            await Task.WhenAny(reached.Task, Task.Delay(TimeSpan.FromSeconds(seconds)));
+            Assert.True(reached.Task.IsCompleted || b.GetStatus(id).State == state,
+                $"expected {state} within {seconds} s; now {b.GetStatus(id).State} ({b.GetStatus(id).Detail})");
+        }
+        finally { b.StatusChanged -= OnChange; }
     }
 
     [Fact]

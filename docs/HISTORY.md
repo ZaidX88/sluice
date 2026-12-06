@@ -487,3 +487,6 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   `main` and every push to it (`pull_request`, read-only, no secrets). NuGet and the pinned binaries in `.deps/` are
   cached; `.trx` results are kept when a job fails. The jobs `Build and test (Windows)` and `Build and test (Linux)`
   became required checks on `main`.
+- Live sing-box tests on Linux (2026-12-07, #346): `LiveSingBoxTests`, `SshSingBoxTests` and `LiveSshTests` looked for
+  `sing-box.exe` only, so on Linux (and in CI's Linux job) they returned at once. They now pick `sing-box` there, and
+  the dead-link tests freeze the test server with `SIGSTOP`/`SIGCONT` on Linux instead of `NtSuspendProcess`.

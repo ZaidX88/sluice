@@ -43,7 +43,7 @@ Kinds of tests (file names; the platform projects are marked):
 |---|---|---|
 | Pure logic | `RuleEngineTests`, `DnsTests`, `PacketReflectorTests` (Windows), `CaptureFilterTests` (Windows), `PasswordEncryptionTests` (DPAPI mode: `WindowsPasswordEncryptionTests`), `SluiceProfileTests`, `ShareLinkTests`, `TunnelTransportTests`, `SingBoxConfigTests` (in `SingBoxTests.cs`), most of `LinuxCaptureTests` (Linux; nft script, netlink messages, `/proc` parsing) | nothing |
 | Loopback end to end | `EngineTests` (own-process and loop-prevention cases: `WindowsEngineTests`), `ProxyTests`, `RelayTests`, `UdpTests`, `UdpFlowsTests` (`WinDivertUdpTests`: Windows), `LinuxRelayTests` (Linux), `HappyEyeballsTests`, `CheckerAndStatsTests`, `StaleFakeAddressTests` | local test servers from `Sluice.Tests.Support` (`EchoServer`, `Socks5TestServer`, `Socks4TestServer`, `HttpConnectTestServer`) |
-| Live sing-box | `LiveSingBoxTests` (in `SingBoxTests.cs`), parts of `SshSingBoxTests` | `sing-box.exe` next to the tests (the Windows build puts it there; the tests look for that name, so elsewhere they pass trivially): a throwaway sing-box **server** on 127.0.0.1 for every protocol, Sluice's client side through `TunnelBackends`. REALITY also needs `SLUICE_TEST_INTERNET=1` |
+| Live sing-box | `LiveSingBoxTests` (in `SingBoxTests.cs`), parts of `SshSingBoxTests` | sing-box next to the tests (`sing-box.exe` on Windows, `sing-box` on Linux; the build puts it there, #346): a throwaway sing-box **server** on 127.0.0.1 for every protocol, Sluice's client side through `TunnelBackends`. REALITY also needs `SLUICE_TEST_INTERNET=1` |
 | Network namespace (Linux) | `LinuxUdpTproxyNetnsTests` | opt-in: `SLUICE_TEST_NETNS=1` under `unshare -rn sh -c 'ip link set lo up && dotnet test tests/Sluice.Tests.Linux --filter LinuxUdpTproxyNetnsTests'` (a throwaway namespace: nft, policy routing and tproxy for real, never the machine's own network); otherwise they pass trivially |
 | Live SSH | `LiveSshTests` | opt-in: `SLUICE_LIVE_SSH_PORT`, `_USER`, `_KEY` for an sshd on 127.0.0.1; otherwise they pass trivially |
 | Linux only | `LinuxCaptureTests.Socket_owner_is_found_through_proc` | returns early elsewhere |
@@ -54,7 +54,7 @@ on every pull request to `main` and every push to it, `Build and test (Windows)`
 (`ubuntu-latest`: build `-f net10.0`, `dotnet test Sluice.Linux.slnf`). Both are required checks on `main`. They run
 the pull request's own code with `pull_request` (no secrets, read-only), cache `~/.nuget/packages` and `.deps/` (keyed
 on `build/Dependencies.targets` and the project files), and keep the `.trx` results as an artifact when a job fails.
-The live sing-box tests run on Windows only (they look for `sing-box.exe`); the netns and SSH tests stay opt-in.
+The live sing-box tests run in both jobs (#346); the netns and SSH tests stay opt-in.
 
 Real capture is tested outside xUnit: `scripts/linux/capture-livetest.sh` (runs `Sluice.Cli --intercept` as root with
 a profile from `scripts/linux/make-test-profile.cs` and `scripts/linux/test-socks5.py` as a stand-in tunnel, then checks

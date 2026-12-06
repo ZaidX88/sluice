@@ -153,15 +153,16 @@ public class SingBoxConfigTests
 
 /// <summary>
 /// End to end: a throwaway sing-box *server* on 127.0.0.1 with every protocol, and Sluice's client side
-/// (TunnelBackends → sing-box client → server → echo). Runs when sing-box.exe is next to the tests
-/// (scripts/get-sing-box.ps1); REALITY additionally needs internet (SLUICE_TEST_INTERNET=1).
+/// (TunnelBackends → sing-box client → server → echo). Runs on Windows and Linux when sing-box (sing-box.exe on
+/// Windows) is next to the tests, which the build puts there (build/Dependencies.targets, #346); REALITY additionally
+/// needs internet (SLUICE_TEST_INTERNET=1).
 /// Runs alone, not alongside the rest of the suite (#41): under a full run's load, sing-box servers and clients
 /// started in parallel with everything else missed the tests' start-up waits now and then.
 /// </summary>
 [Collection(nameof(LiveSingBoxTests))]
 public class LiveSingBoxTests : IAsyncLifetime
 {
-    private static readonly string Exe = Path.Combine(AppContext.BaseDirectory, "sing-box.exe");
+    private static readonly string Exe = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
     private static bool Enabled => File.Exists(Exe);
 
     private readonly Dictionary<string, int> _ports = new();
@@ -621,11 +622,22 @@ public class LiveSingBoxTests : IAsyncLifetime
     [System.Runtime.InteropServices.DllImport("ntdll.dll")]
     private static extern int NtResumeProcess(IntPtr process);
 
+    // Linux: stop and continue the process with signals (x86-64 and arm64 numbers).
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "kill", SetLastError = true)]
+    private static extern int SysKill(int pid, int sig);
+
+    private const int SIGSTOP = 19, SIGCONT = 18;
+
+    /// <summary>Freezes a process for the lifetime of the object (Windows: NtSuspendProcess; Linux: SIGSTOP/SIGCONT).</summary>
     private sealed class Frozen : IDisposable
     {
         private readonly Process _p;
-        public Frozen(Process p) { _p = p; NtSuspendProcess(p.Handle); }
-        public void Dispose() => NtResumeProcess(_p.Handle);
+        public Frozen(Process p) { _p = p; Check(OperatingSystem.IsWindows() ? NtSuspendProcess(p.Handle) : SysKill(p.Id, SIGSTOP), "freeze"); }
+        public void Dispose() => Check(OperatingSystem.IsWindows() ? NtResumeProcess(_p.Handle) : SysKill(_p.Id, SIGCONT), "resume");
+        private static void Check(int result, string what)
+        {
+            if (result != 0) throw new InvalidOperationException($"could not {what} the test server (result {result})");
+        }
     }
 
     private TunnelBackends FastBackends() => new()
@@ -636,10 +648,23 @@ public class LiveSingBoxTests : IAsyncLifetime
         RestartOnNetworkChange = false,
     };
 
+    /// <summary>
+    /// Waits until the tunnel reaches <paramref name="state"/>, now or through a status change. Watching the events,
+    /// not polling the current state: a restart can pass through Reconnecting into Connecting between two polls (#346).
+    /// </summary>
     private static async Task WaitForState(TunnelBackends b, int id, SessionState state, int seconds = 20)
     {
-        for (var i = 0; i < seconds * 5 && b.GetStatus(id).State != state; i++) await Task.Delay(200);
-        Assert.Equal(state, b.GetStatus(id).State);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChange(Tunnel t, SessionStatus st) { if (t.Id == id && st.State == state) reached.TrySetResult(); }
+        b.StatusChanged += OnChange;
+        try
+        {
+            if (b.GetStatus(id).State == state) return;
+            await Task.WhenAny(reached.Task, Task.Delay(TimeSpan.FromSeconds(seconds)));
+            Assert.True(reached.Task.IsCompleted || b.GetStatus(id).State == state,
+                $"expected {state} within {seconds} s; now {b.GetStatus(id).State} ({b.GetStatus(id).Detail})");
+        }
+        finally { b.StatusChanged -= OnChange; }
     }
 
     [Fact]

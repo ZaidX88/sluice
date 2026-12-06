@@ -88,7 +88,7 @@ public class LiveSshTests
     [InlineData("sshnet", false)]
     public async Task IdleConnection_DoesNotStallOthers(string client, bool expectUnaffected)
     {
-        if (!Enabled || (client == "singbox" && !File.Exists(Path.Combine(AppContext.BaseDirectory, "sing-box.exe")))) return;
+        if (!Enabled || (client == "singbox" && !File.Exists(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box")))) return;
         await using var source = new EndlessServer();
         await using var b = new TunnelBackends();
         var ep = await b.GetLocalSocksAsync(SshTunnel("127.0.0.1", Port!.Value, new() { ["sshclient"] = client }), default);

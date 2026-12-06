@@ -64,7 +64,8 @@ public static class ShareLinks
                 throw new FormatException("missing or invalid server or port");
             return new LinkResult(link, t, null);
         }
-        catch (Exception ex) when (ex is FormatException or UriFormatException or JsonException or ArgumentException or IndexOutOfRangeException)
+        // Any failure reading one link makes that link invalid, never the whole list or subscription (#228).
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return new LinkResult(link, null, ex.Message);
         }
@@ -182,7 +183,7 @@ public static class ShareLinks
         var hash = body.IndexOf('#');
         if (hash >= 0) body = body[..hash];
         var json = TryBase64(body) ?? throw new FormatException("vmess link is not base64 JSON");
-        var o = JsonNode.Parse(json)?.AsObject() ?? throw new FormatException("empty vmess JSON");
+        var o = JsonNode.Parse(json) as JsonObject ?? throw new FormatException("vmess link is not a JSON object");
         string? S(string k) => o[k] is { } n ? (n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : n.ToJsonString()).Trim() : null;
 
         var t = new Tunnel

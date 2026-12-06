@@ -88,11 +88,17 @@ public static class DnsMessage
     }
 
     /// <summary>Extract A/AAAA addresses from a response; rcode via out parameter.</summary>
-    public static List<IPAddress> ParseAddresses(ReadOnlySpan<byte> msg, out ushort id, out int rcode)
+    public static List<IPAddress> ParseAddresses(ReadOnlySpan<byte> msg, out ushort id, out int rcode) =>
+        ParseAddresses(msg, out id, out rcode, out _);
+
+    /// <summary>As above; <paramref name="ttl"/> is the lowest TTL of the address records returned (0 when none).</summary>
+    public static List<IPAddress> ParseAddresses(ReadOnlySpan<byte> msg, out ushort id, out int rcode, out uint ttl)
     {
         var result = new List<IPAddress>();
         id = 0;
         rcode = -1;
+        ttl = 0;
+        var lowest = uint.MaxValue;
         if (msg.Length < 12) return result;
         id = BinaryPrimitives.ReadUInt16BigEndian(msg);
         var flags = BinaryPrimitives.ReadUInt16BigEndian(msg[2..]);
@@ -109,13 +115,17 @@ public static class DnsMessage
         {
             if (ReadName(msg, ref pos, allowPointers: true) is null || pos + 10 > msg.Length) break;
             var type = BinaryPrimitives.ReadUInt16BigEndian(msg[pos..]);
+            var recordTtl = BinaryPrimitives.ReadUInt32BigEndian(msg[(pos + 4)..]);
             var len = BinaryPrimitives.ReadUInt16BigEndian(msg[(pos + 8)..]);
             pos += 10;
             if (pos + len > msg.Length) break;
+            var before = result.Count;
             if (type == (ushort)DnsType.A && len == 4) result.Add(new IPAddress(msg.Slice(pos, 4)));
             else if (type == (ushort)DnsType.AAAA && len == 16) result.Add(new IPAddress(msg.Slice(pos, 16)));
+            if (result.Count > before) lowest = Math.Min(lowest, recordTtl);
             pos += len;
         }
+        if (result.Count > 0) ttl = lowest;
         return result;
     }
 

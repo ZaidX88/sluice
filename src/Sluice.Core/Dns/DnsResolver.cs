@@ -20,7 +20,15 @@ public sealed class DnsResolver : IDisposable
     private int _nextId = Random.Shared.Next(ushort.MaxValue);
 
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>The longest an answer is cached; a shorter TTL in the answer wins, and TTL 0 isn't cached (#233).</summary>
     public TimeSpan CacheTime { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Most names kept in the cache; past it, expired entries go first, then those expiring soonest (#233).</summary>
+    public int MaxCacheEntries { get; set; } = 1000;
+
+    /// <summary>Names in the cache now (for tests and diagnostics).</summary>
+    public int CacheCount => _cache.Count;
 
     /// <summary>Local UDP port all queries are sent from.</summary>
     public int LocalPort { get; }
@@ -57,25 +65,42 @@ public sealed class DnsResolver : IDisposable
             try
             {
                 var v4 = await QueryAsync(server, host, DnsType.A, ct);
-                var addrs = v4.Count > 0 ? v4 : await QueryAsync(server, host, DnsType.AAAA, ct);
-                if (addrs.Count == 0) throw new SocketException((int)SocketError.HostNotFound);
-                var arr = addrs.ToArray();
-                _cache[host] = (arr, DateTime.UtcNow + CacheTime);
+                var answer = v4.Addrs.Count > 0 ? v4 : await QueryAsync(server, host, DnsType.AAAA, ct);
+                if (answer.Addrs.Count == 0) throw new SocketException((int)SocketError.HostNotFound);
+                var arr = answer.Addrs.ToArray();
+                Remember(host, arr, answer.Ttl);
                 return arr;
             }
             catch (SocketException ex) when (ex.SocketErrorCode == SocketError.HostNotFound)
             {
-                throw;
+                throw;   // the name doesn't exist: another server would say the same
             }
             catch (Exception ex) when (ex is TimeoutException or SocketException)
             {
-                last = ex;
+                last = ex;   // no answer, or a server failure (SERVFAIL, REFUSED): try the next server (#233)
             }
         }
         throw last ?? new SocketException((int)SocketError.HostNotFound);
     }
 
-    private async Task<List<IPAddress>> QueryAsync(IPAddress server, string host, DnsType type, CancellationToken ct)
+    private void Remember(string host, IPAddress[] addrs, uint ttl)
+    {
+        var life = TimeSpan.FromSeconds(Math.Min(ttl, CacheTime.TotalSeconds));
+        if (life <= TimeSpan.Zero) return;   // TTL 0: the server asks not to cache it
+        var now = DateTime.UtcNow;
+        if (_cache.Count >= MaxCacheEntries && !_cache.ContainsKey(host))
+        {
+            foreach (var (k, v) in _cache)
+                if (v.Until <= now) _cache.TryRemove(k, out _);
+            var excess = _cache.Count - MaxCacheEntries + 1;
+            if (excess > 0)
+                foreach (var (k, _) in _cache.OrderBy(e => e.Value.Until).Take(excess).ToList())
+                    _cache.TryRemove(k, out _);
+        }
+        _cache[host] = (addrs, now + life);
+    }
+
+    private async Task<(List<IPAddress> Addrs, uint Ttl)> QueryAsync(IPAddress server, string host, DnsType type, CancellationToken ct)
     {
         var id = (ushort)Interlocked.Increment(ref _nextId);
         var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -88,9 +113,11 @@ public sealed class DnsResolver : IDisposable
             byte[] reply;
             try { reply = await tcs.Task.WaitAsync(Timeout, ct); }
             catch (TimeoutException) { throw new TimeoutException($"DNS server {server} did not answer for {host}"); }
-            var addrs = DnsMessage.ParseAddresses(reply, out _, out var rcode);
+            var addrs = DnsMessage.ParseAddresses(reply, out _, out var rcode, out var ttl);
             if (rcode == 3) throw new SocketException((int)SocketError.HostNotFound); // NXDOMAIN
-            return addrs;
+            // Any other error (SERVFAIL 2, REFUSED 5, …) is this server's failure, not an answer about the name (#233).
+            if (rcode != 0) throw new SocketException((int)SocketError.TryAgain);
+            return (addrs, ttl);
         }
         finally
         {

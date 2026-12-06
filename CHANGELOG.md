@@ -21,6 +21,8 @@ are **Unreleased** together with the coming version's section, with the install 
 - One unusable link in a subscription or a pasted list (a `vmess://` link whose JSON isn't an object, an IPv6
   server with an impossible port) no longer stops the whole import or refresh: the other links are imported and the
   bad one is reported (#228).
+- When the first DNS server answers with a failure (SERVFAIL or REFUSED), Sluice asks the next one instead of
+  reporting that the name doesn't exist; a name lookup that times out is reported as a timeout (#233).
 
 <!-- Add a line under one of these headings; create the heading if it isn't here yet:
 ### Added

@@ -466,3 +466,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   turns any failure but out-of-memory into an invalid line; the vmess check says the JSON isn't an object;
   `SplitHostPort` never throws (a bad bracketed port gives 0, a missing `]` keeps the text as the host), which also
   covers the tunnel dialog's remote-proxy check.
+- DnsResolver fixes (2026-12-07, #233): rcode 2/5 (and any other but 0 and NXDOMAIN) from a server is that server's
+  failure (`SocketError.TryAgain`), so the next server is asked; before it became "host not found". Answers are
+  cached for their lowest A/AAAA TTL (`DnsMessage.ParseAddresses` reports it), at most `CacheTime` (60 s), TTL 0 not at
+  all, and the cache is capped at `MaxCacheEntries` (1000): expired entries go first, then the soonest to expire.
+  `TunnelConnector.OpenTcpAsync` turns a timeout of the OS resolver into a `TimeoutException` too (SOCKS reply 6, not
+  1), as it already did for Sluice's resolver.

@@ -180,15 +180,16 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
 
         IPAddress[] addrs;
         if (IPAddress.TryParse(host, out var literal)) addrs = [literal];
-        else if (Resolver is not null)
+        else
         {
-            try { addrs = await Resolver(host, cts.Token); }
+            // Sluice's resolver or the OS's: a timeout is a TimeoutException either way, so SOCKS5 clients get
+            // "TTL expired" (6), not "general failure" (#233).
+            try { addrs = await (Resolver?.Invoke(host, cts.Token) ?? System.Net.Dns.GetHostAddressesAsync(host, cts.Token)); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 throw new TimeoutException($"Resolving {host} timed out");
             }
         }
-        else addrs = await System.Net.Dns.GetHostAddressesAsync(host, cts.Token);
 
         try
         {

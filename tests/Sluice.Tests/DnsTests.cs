@@ -206,12 +206,14 @@ public class DnsTests
 
     private sealed class FakeDnsServer : IDisposable
     {
-        private readonly UdpClient _udp = new(new IPEndPoint(IPAddress.Loopback, 0));
+        private readonly UdpClient _udp;
         public int Port => ((IPEndPoint)_udp.Client.LocalEndPoint!).Port;
         public int Queries;
 
-        public FakeDnsServer(Dictionary<string, IPAddress> zone)
+        /// <param name="failWith">An rcode to answer every query with (2 SERVFAIL, 5 REFUSED), or 0 to answer from the zone.</param>
+        public FakeDnsServer(Dictionary<string, IPAddress> zone, IPAddress? bind = null, int port = 0, byte failWith = 0, uint ttl = 60)
         {
+            _udp = new UdpClient(new IPEndPoint(bind ?? IPAddress.Loopback, port));
             _ = Task.Run(async () =>
             {
                 while (true)
@@ -223,7 +225,9 @@ public class DnsTests
                     if (q is null) continue;
                     var hit = zone.TryGetValue(q.Name, out var ip) && (q.Type == 1) == DnsMessage.IsIPv4(ip);
                     var known = zone.ContainsKey(q.Name);
-                    var resp = DnsMessage.BuildResponse(r.Buffer, q, hit ? [ip!] : [], 60, rcode: (byte)(known ? 0 : 3));
+                    var resp = failWith != 0
+                        ? DnsMessage.BuildResponse(r.Buffer, q, [], ttl, rcode: failWith)
+                        : DnsMessage.BuildResponse(r.Buffer, q, hit ? [ip!] : [], ttl, rcode: (byte)(known ? 0 : 3));
                     await _udp.SendAsync(resp, r.RemoteEndPoint);
                 }
             });
@@ -245,6 +249,83 @@ public class DnsTests
         Assert.Equal([IPAddress.Parse("93.184.216.34")], await resolver.ResolveAsync("example.com"));
         Assert.Equal([IPAddress.Parse("93.184.216.34")], await resolver.ResolveAsync("EXAMPLE.com."));
         Assert.Equal(1, server.Queries);
+    }
+
+    // #233: a server failure (SERVFAIL, REFUSED) is not "host not found": the next server is asked.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public async Task Resolver_ServerFailure_TriesTheNextServer(byte rcode)
+    {
+        using var failing = new FakeDnsServer([], failWith: rcode);
+        using var good = new FakeDnsServer(new() { ["example.com"] = IPAddress.Parse("93.184.216.34") },
+            bind: IPAddress.Parse("127.0.0.2"), port: failing.Port);
+        using var resolver = new DnsResolver(() => [IPAddress.Loopback, IPAddress.Parse("127.0.0.2")])
+            { Timeout = TimeSpan.FromSeconds(2), PortOverride = failing.Port };
+
+        Assert.Equal([IPAddress.Parse("93.184.216.34")], await resolver.ResolveAsync("example.com"));
+        Assert.Equal(1, failing.Queries);
+        Assert.Equal(1, good.Queries);
+    }
+
+    [Fact]
+    public async Task Resolver_OnlyFailingServers_IsNotHostNotFound()
+    {
+        using var failing = new FakeDnsServer([], failWith: 2);
+        using var resolver = ResolverFor(failing);
+        var ex = await Assert.ThrowsAsync<SocketException>(() => resolver.ResolveAsync("example.com"));
+        Assert.Equal(SocketError.TryAgain, ex.SocketErrorCode);
+    }
+
+    // #233: the answer's TTL limits the cache time (0 = not cached), and the cache stays bounded.
+    [Fact]
+    public async Task Resolver_Ttl0_IsNotCached()
+    {
+        using var server = new FakeDnsServer(new() { ["example.com"] = IPAddress.Parse("93.184.216.34") }, ttl: 0);
+        using var resolver = ResolverFor(server);
+        await resolver.ResolveAsync("example.com");
+        await resolver.ResolveAsync("example.com");
+        Assert.Equal(2, server.Queries);
+        Assert.Equal(0, resolver.CacheCount);
+    }
+
+    [Fact]
+    public async Task Resolver_CacheStaysBounded()
+    {
+        var zone = Enumerable.Range(1, 10).ToDictionary(i => $"h{i}.example", i => IPAddress.Parse($"192.0.2.{i}"));
+        using var server = new FakeDnsServer(zone);
+        using var resolver = ResolverFor(server);
+        resolver.MaxCacheEntries = 3;
+        foreach (var name in zone.Keys) await resolver.ResolveAsync(name);
+        Assert.Equal(3, resolver.CacheCount);
+        Assert.Equal([IPAddress.Parse("192.0.2.10")], await resolver.ResolveAsync("h10.example"));   // the newest is kept
+        Assert.Equal(10, server.Queries);
+    }
+
+    [Fact]
+    public void ParseAddresses_ReportsTheLowestTtl()
+    {
+        var q = DnsMessage.BuildQuery(1, "example.com", DnsType.A);
+        var reply = DnsMessage.BuildResponse(q, DnsMessage.TryParseQuery(q)!, [IPAddress.Parse("192.0.2.1")], 42);
+        DnsMessage.ParseAddresses(reply, out _, out _, out var ttl);
+        Assert.Equal(42u, ttl);
+        var empty = DnsMessage.BuildResponse(q, DnsMessage.TryParseQuery(q)!, [], 42);
+        DnsMessage.ParseAddresses(empty, out _, out _, out var none);
+        Assert.Equal(0u, none);
+    }
+
+    // #233: a resolver that doesn't answer in time is a TimeoutException (SOCKS reply 6), not "operation canceled".
+    [Fact]
+    public async Task Direct_ResolveTimeout_IsATimeoutException()
+    {
+        var conn = new Sluice.Core.Proxy.TunnelConnector(Profile.CreateDefault())
+        {
+            DirectConnectTimeout = TimeSpan.FromMilliseconds(300),
+            Resolver = async (_, ct) => { await Task.Delay(Timeout.Infinite, ct); return []; },
+        };
+        var ex = await Assert.ThrowsAsync<TimeoutException>(() =>
+            conn.ConnectAsync(Sluice.Core.Profiles.RuleAction.Direct, "t", "slow.example", 80));
+        Assert.Contains("slow.example", ex.Message);
     }
 
     [Fact]

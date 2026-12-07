@@ -47,6 +47,9 @@ A newer installer upgrades an installed Sluice in place; close Sluice first, or 
 
 Silent install (IT deployment): `Sluice-Setup-<version>-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`.
 
+With the Windows Package Manager, once Sluice is in its catalogue: `winget install ZaidX88.Sluice` (upgrade with
+`winget upgrade ZaidX88.Sluice`). The manifests are in [packaging/windows/winget](../../packaging/windows/winget/README.md).
+
 ## 4. Start Sluice
 
 Open **Sluice** from the Start Menu. To **capture other apps' traffic**, Sluice needs administrator rights: right-click

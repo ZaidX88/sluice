@@ -81,6 +81,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="DNS" Binding="{ReflectionBinding Dns}" Width="0.9*" MinWidth="110"/>
                 </DataGrid.Columns>
             </DataGrid>
         </Border>

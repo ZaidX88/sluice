@@ -18,6 +18,19 @@ public sealed class RuleRow(Rule rule, string action, Action commit) : Observabl
     public bool IsBlock => Rule.Action.Type == RuleActionType.Block;
     public bool IsDirect => Rule.Action.Type == RuleActionType.Direct;
 
+    /// <summary>Who looks up names for the rule's tunnelled connections (#363): "Server" is the tunnel's server; a dash for direct and block rules.</summary>
+    public string Dns => Rule.Action.Type is RuleActionType.Tunnel or RuleActionType.Chain
+        ? Rule.Resolver switch
+        {
+            null => "Default",
+            NameResolver.PublicDns => "Public",
+            NameResolver.Cloudflare => "Cloudflare",
+            NameResolver.Google => "Google",
+            NameResolver.TunnelServer => "Server",
+            _ => "Own server",
+        }
+        : "—";
+
     public bool Enabled
     {
         get => Rule.Enabled || Rule.IsDefault;
@@ -101,6 +114,8 @@ public sealed class RulesViewModel : PageViewModel
         r.Targets = edited.Targets;
         r.Ports = edited.Ports;
         r.Action = edited.Action;
+        r.Resolver = edited.Resolver;
+        r.ResolverUrl = edited.ResolverUrl;
         Save(Ordered, r);
     }
 
@@ -113,6 +128,8 @@ public sealed class RulesViewModel : PageViewModel
             Name = s.Name + " (copy)", Enabled = s.Enabled, Applications = s.Applications,
             Targets = s.Targets, Ports = s.Ports,
             Action = new RuleAction { Type = s.Action.Type, TargetId = s.Action.TargetId },
+            Resolver = s.Resolver,
+            ResolverUrl = s.ResolverUrl,
         };
         var list = Ordered;
         list.Insert(list.IndexOf(s) + 1, copy);

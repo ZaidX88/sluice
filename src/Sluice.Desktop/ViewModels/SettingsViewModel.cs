@@ -56,6 +56,18 @@ public sealed class SettingsViewModel : PageViewModel
             if (value < 0 || (value == 0) == O.Resolve.ViaProxy) return;
             ResolveViaProxy = value == 0;
             Raise();
+            Raise(nameof(ResolveViaTunnel));
+        }
+    }
+
+    // ----- Who looks up names sent through a tunnel (#363): public DNS on (default) or the tunnel's server -----
+    public bool PublicDns
+    {
+        get => O.Resolve.Resolver != NameResolver.TunnelServer;
+        set
+        {
+            if (value == PublicDns) return;
+            SetNetwork(n => n.Resolver = value ? NameResolver.PublicDns : NameResolver.TunnelServer);
         }
     }
 
@@ -67,6 +79,8 @@ public sealed class SettingsViewModel : PageViewModel
     }
 
     public ICommand ToggleAdvancedCommand { get; }
+
+    public bool ResolveViaTunnel => O.Resolve.ViaProxy;
 
     // ----- Name resolution (app-wide) -----
     public bool ResolveViaProxy { get => O.Resolve.ViaProxy; set => SetNetwork(n => n.ResolveViaTunnel = value); }
@@ -241,7 +255,7 @@ public sealed class SettingsViewModel : PageViewModel
                  {
                      nameof(ResolveViaProxy), nameof(OnlyListed), nameof(ExclusionList), nameof(BlockNonATypes),
                      nameof(LeakPrevention), nameof(LoopDetection), nameof(HandleDirect), nameof(ProcessServices),
-                     nameof(UdpIndex), nameof(ResolveIndex),
+                     nameof(UdpIndex), nameof(ResolveIndex), nameof(ResolveViaTunnel), nameof(PublicDns),
                  })
             Raise(p);
     }

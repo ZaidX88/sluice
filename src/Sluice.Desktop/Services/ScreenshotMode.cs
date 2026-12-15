@@ -55,7 +55,7 @@ internal static class ScreenshotMode
         if (!directOnly)
         {
             p.Rules.Insert(0, new Rule { Name = "Browsers", Applications = "chrome.exe; firefox.exe; msedge.exe", Action = RuleAction.ViaTunnel(100) });
-            p.Rules.Insert(1, new Rule { Name = "Work sites", Targets = "*.corp.example; 10.0.0.0/8", Action = RuleAction.ViaTunnel(101) });
+            p.Rules.Insert(1, new Rule { Name = "Work sites", Targets = "*.corp.example; 10.0.0.0/8", Action = RuleAction.ViaTunnel(101), Resolver = NameResolver.TunnelServer });
             p.Rules.Insert(2, new Rule { Name = "No trackers", Targets = "*.doubleclick.net; *.ads.example", Action = RuleAction.Block });
             p.Rules.Insert(3, new Rule { Name = "Old VPN", Enabled = false, Ports = "1194", Action = RuleAction.Direct });
         }
@@ -191,6 +191,8 @@ internal static class ScreenshotMode
                      ("dialog-tunnel-ssh", new Views.TunnelDialog(p.Tunnels[2])),
                      ("dialog-tunnel-vless", new Views.TunnelDialog(p.Tunnels[3])),
                      ("dialog-rule", new Views.RuleDialog(p.Rules[1], p)),
+                     ("dialog-rule-own-dns", new Views.RuleDialog(new Rule { Name = "Own DNS", Targets = "*.example",
+                         Action = RuleAction.ViaTunnel(100), Resolver = NameResolver.Custom, ResolverUrl = "https://dns.example/dns-query" }, p)),
                      ("dialog-password", new Views.PasswordDialog("Work", confirmNew: true)),
                      ("dialog-password-protection", new Views.PasswordProtectionDialog(host)),
                      ("dialog-profile-name", new NameDialog("New profile",

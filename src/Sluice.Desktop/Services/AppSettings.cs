@@ -118,6 +118,9 @@ public sealed class NetworkSettings
     public bool HandleDirectConnections { get; set; }
     public bool IncludeSystemServices { get; set; }
     public UdpMode Udp { get; set; } = UdpMode.Tunnel;
+    /// <summary>Who looks up names for tunnelled connections (#363): public DNS (Cloudflare, then Google) unless turned off,
+    /// also for older settings files.</summary>
+    public NameResolver Resolver { get; set; } = NameResolver.PublicDns;
 
     public static NetworkSettings From(ProfileOptions o) => new()
     {
@@ -130,6 +133,7 @@ public sealed class NetworkSettings
         HandleDirectConnections = o.HandleDirectConnections,
         IncludeSystemServices = o.ProcessServices,
         Udp = o.Udp,
+        Resolver = o.Resolve.Resolver,
     };
 
     public void ApplyTo(ProfileOptions o)
@@ -143,5 +147,6 @@ public sealed class NetworkSettings
         o.HandleDirectConnections = HandleDirectConnections;
         o.ProcessServices = IncludeSystemServices;
         o.Udp = Udp;
+        o.Resolve.Resolver = Resolver;
     }
 }

@@ -29,6 +29,14 @@
         <TextBlock Text="Action" Classes="FieldLabel"/>
         <ComboBox x:Name="ActionBox" HorizontalAlignment="Stretch"/>
 
+        <StackPanel x:Name="DnsPanel">
+            <TextBlock Text="Look up names with" Classes="FieldLabel"/>
+            <ComboBox x:Name="DnsBox" HorizontalAlignment="Stretch"/>
+            <TextBox x:Name="DnsUrlBox" Margin="0,8,0,0" Watermark="https://dns.example/dns-query" IsVisible="False"/>
+            <TextBlock Classes="Muted" Margin="0,4,0,0" TextWrapping="Wrap"
+                       Text="Asked through the tunnel. If it fails or doesn't know a name, the name goes to the tunnel's server."/>
+        </StackPanel>
+
         <TextBlock x:Name="ErrorText" Foreground="{DynamicResource Danger}" Margin="0,12,0,0" TextWrapping="Wrap" IsVisible="False"/>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">

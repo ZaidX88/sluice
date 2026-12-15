@@ -135,12 +135,18 @@ from other threads are marshalled with `Dispatcher.UIThread.Post`.
 banner.
 
 The **Settings page** (#149, rules in #147) shows what most people change in three short sections: General (start-up,
-tray, tunnel notifications), Privacy (one choice: names looked up through the tunnel or on this PC) and Tunnels (idle
+tray, tunnel notifications), Privacy (names looked up through the tunnel or on this PC; with "through the tunnel",
+a switch "Look up tunnelled names with public DNS", on by default, #363: `NetworkSettings.Resolver` `PublicDns` or
+`TunnelServer`) and Tunnels (idle
 stop, and UDP worded without "UDP", with the same four choices on Windows and Linux since #200). Everything else is
 under **Advanced**, closed by default and remembered in `AppSettings.SettingsAdvancedOpen`: the names list and invert,
 leak prevention, other DNS query types, the connection switches, the log and the SOCKS5 port (applied when the field
 loses focus or on Enter). General ends with the version (`SluiceVersion.Text`, selectable, with Copy; #96).
 Password protection isn't on this page: it belongs to the profile, in the profile menu (#150).
+
+`RuleDialog` has a **Look up names with** choice for tunnel and chain rules (`Rule.Resolver`: as in Settings, public
+DNS, Cloudflare only, Google only, the tunnel's server, or an own DNS-over-HTTPS server whose https URL goes in
+`Rule.ResolverUrl`, checked on Save), and the Rules page a **DNS** column (a dash for direct and block rules; #363).
 
 The UI does not bind to engine objects directly. A **1-second `DispatcherTimer`** in `MainViewModel` drains the log
 (`LogViewModel.Pump`, which queues lines from the tracker's `Log` event in a `ConcurrentQueue`; the first line is

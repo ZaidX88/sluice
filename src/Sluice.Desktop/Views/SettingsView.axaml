@@ -51,6 +51,14 @@
                               HorizontalAlignment="Left" MinWidth="420"/>
                     <TextBlock Classes="Muted" Margin="0,6,0,0"
                                Text="Through the tunnel, names stay private and rules like *.example.com work."/>
+                    <CheckBox Theme="{StaticResource Switch}" Margin="0,14,0,0" IsChecked="{Binding PublicDns}"
+                              IsVisible="{Binding ResolveViaTunnel}">
+                        <StackPanel>
+                            <TextBlock Text="Look up tunnelled names with public DNS"/>
+                            <TextBlock Classes="Muted" TextWrapping="Wrap"
+                                       Text="Cloudflare (1.1.1.1), then Google if Cloudflare fails, asked through the tunnel. Names they don't know, and all names when this is off, go to the tunnel's server. Rules can choose differently."/>
+                        </StackPanel>
+                    </CheckBox>
                 </StackPanel>
             </Border>
 

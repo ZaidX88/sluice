@@ -9,7 +9,9 @@ using Sluice.Core.Rules;
 namespace Sluice.Core.Engine;
 
 /// <summary>A connection an application wants to make, as captured by an inbound listener.</summary>
-public sealed record InboundRequest(string Host, int Port, int ProcessId, string? ProcessPath);
+/// <param name="FakeName">True when <paramref name="Host"/> is a name the app looked up through Sluice's DNS (a capture
+/// mapped its fake address back); only such names are looked up with the DNS-over-HTTPS resolver (#363).</param>
+public sealed record InboundRequest(string Host, int Port, int ProcessId, string? ProcessPath, bool FakeName = false);
 
 /// <summary>Lets the inbound protocol answer the application once the upstream outcome is known.</summary>
 public interface IInboundReply
@@ -58,6 +60,9 @@ public sealed class RoutingEngine : IAsyncDisposable
 
     private readonly Timer _relayLog;
 
+    /// <summary>Looks up names for tunnelled connections with the profile's DNS-over-HTTPS resolver (#363).</summary>
+    public TunnelNameResolver NameResolver { get; } = new();
+
     public RoutingEngine(Profile profile, ConnectionTracker? tracker = null)
     {
         Tracker = tracker ?? new ConnectionTracker();
@@ -66,6 +71,11 @@ public sealed class RoutingEngine : IAsyncDisposable
         ReportRuleProblems();
         _ = Backends.PruneAsync(profile);   // learn the tunnels (and which are turned off)
         _relayLog = new Timer(_ => LogRelay(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        NameResolver.Resolved += (name, url, addr) => Tracker.Write(LogLevel.Verbose, addr is null
+            ? $"{name} not found by {ResolverName(url)}, sent to the tunnel by name"
+            : $"{name} resolved by {ResolverName(url)} to {addr}");
+        NameResolver.Failed += (url, route, error) => Tracker.Write(LogLevel.Normal,
+            $"{ResolverName(url)} can't be reached through {route} ({error}): names go to the tunnel by name for {NameResolver.FailedSkipTime.TotalSeconds:0} s");
         Ipv6Fallback.Marked += (route, span) => Tracker.Write(LogLevel.Normal,
             $"IPv6 destinations fail through {route} while IPv4 works: refusing IPv6 through it for {span.TotalMinutes:F0} minutes, so apps use IPv4");
     }
@@ -86,6 +96,7 @@ public sealed class RoutingEngine : IAsyncDisposable
         if (RelayStats.TotalDown.Reads + RelayStats.TotalUp.Reads > 0)
             Tracker.Write(LogLevel.Normal, $"Relay totals: down {RelayStats.TotalDown}; up {RelayStats.TotalUp}");
         await Backends.DisposeAsync();
+        NameResolver.Dispose();
     }
 
     public Profile Profile => _state.Profile;
@@ -101,6 +112,7 @@ public sealed class RoutingEngine : IAsyncDisposable
             _resolver = value;
             Backends.Resolver = value is null ? null : new Tunnels.TunnelTransport.Resolver(value);
             _state = Build(_state.Profile);
+            NameResolver.ResetConnections();
         }
     }
 
@@ -108,6 +120,7 @@ public sealed class RoutingEngine : IAsyncDisposable
     public void Reload(Profile profile)
     {
         _state = Build(profile);
+        NameResolver.ResetConnections();
         Ipv6Fallback.Clear();
         _ = Backends.PruneAsync(profile);
         Tracker.Write(LogLevel.Normal, $"Profile loaded: {profile.Tunnels.Count} tunnels, {profile.Chains.Count} chains, {profile.Rules.Count} rules");
@@ -311,10 +324,14 @@ public sealed class RoutingEngine : IAsyncDisposable
         // restarted, or from a capture that has stopped) leads nowhere: reset the connection at once, so the app looks
         // the name up again, instead of sending 198.18.x.x into a tunnel (where it would hang for the connect timeout
         // and make a healthy tunnel look dead).
+        var faked = req.FakeName;
         if (IPAddress.TryParse(req.Host, out var hostIp) && FakeIpPool.IsFake(hostIp))
         {
             if (Placeholders is { } pool && pool.TryGetHost(hostIp, out var name))
+            {
                 req = req with { Host = name };
+                faked = true;
+            }
             else
             {
                 ReportStaleFake(req);
@@ -341,7 +358,8 @@ public sealed class RoutingEngine : IAsyncDisposable
 
             // Hold the route's tunnels for the life of the connection (they are never stopped as idle meanwhile).
             using var leases = LeaseTunnels(state.Profile, match.Action);
-            using var upstream = await state.Connector.ConnectAsync(match.Action, match.Rule.Name, req.Host, req.Port, req.ProcessId, linked.Token);
+            var host = (faked ? await AddressForTunnelAsync(state, match, req, linked.Token) : null) ?? req.Host;
+            using var upstream = await state.Connector.ConnectAsync(match.Action, match.Rule.Name, host, req.Port, req.ProcessId, linked.Token);
             opened = true;
             if (tunneled) Ipv6Fallback.Opened(via, req.Host);
 
@@ -389,6 +407,30 @@ public sealed class RoutingEngine : IAsyncDisposable
             app.Dispose();
         }
     }
+
+    /// <summary>
+    /// For a faked name (one the app looked up through Sluice's DNS) going to a tunnel or chain: the address the rule's
+    /// DNS-over-HTTPS servers give (by default Cloudflare, then Google), asked through that same route (#363); null =
+    /// send the name (resolver "tunnel server", the servers don't know the name, or none of them answered).
+    /// </summary>
+    private async Task<string?> AddressForTunnelAsync(Snapshot state, RuleMatch match, InboundRequest req, CancellationToken ct)
+    {
+        if (match.Action.Type is not (RuleActionType.Tunnel or RuleActionType.Chain) || IPAddress.TryParse(req.Host, out _))
+            return null;
+        var urls = state.Profile.Options.Resolve.ResolverUrlsFor(match.Rule);
+        if (urls.Count == 0) return null;
+        var route = Describe(match.Action);
+        var addr = await NameResolver.ResolveAsync(req.Host, urls, route, async (h, p, t) =>
+            new OwnedNetworkStream(await state.Connector.ConnectAsync(match.Action, match.Rule.Name, h, p, req.ProcessId, t)), ct);
+        return addr?.ToString();
+    }
+
+    private static string ResolverName(string url) => url switch
+    {
+        ResolveOptions.CloudflareUrl => "Cloudflare DNS",
+        ResolveOptions.GoogleUrl => "Google DNS",
+        _ => $"DNS server {url}",
+    };
 
     /// <summary>Encrypted tunnels a rule action may use (a chain's enabled hops), for leases and warm-up.</summary>
     internal static IEnumerable<Tunnel> BackendTunnels(Profile p, RuleAction a) => a.Type switch

@@ -45,7 +45,8 @@ public sealed class TransparentInbound(RoutingEngine engine, IPEndPoint bind, IR
         var pid = orig.ProcessId;
         var path = pid == 0 ? null : Platform.ProcessLookup.GetProcessPath(pid);
         var host = orig.Hostname ?? orig.Destination.Address.ToString();
-        await Engine.HandleAsync(client, new InboundRequest(host, orig.Destination.Port, pid, path), NoHandshake.Instance, ct);
+        await Engine.HandleAsync(client, new InboundRequest(host, orig.Destination.Port, pid, path, FakeName: orig.Hostname is not null),
+            NoHandshake.Instance, ct);
     }
 
     private sealed class NoHandshake : IInboundReply

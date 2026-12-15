@@ -1,0 +1,394 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using Sluice.Core.Dns;
+using Sluice.Core.Engine;
+using Sluice.Core.Inbound;
+using Sluice.Core.Profiles;
+using Sluice.Core.Proxy;
+
+namespace Sluice.Tests;
+
+/// <summary>
+/// #363: names for tunnelled connections are looked up with a DNS-over-HTTPS server asked through the tunnel, so a
+/// tunnel server that can't resolve a public name still reaches it; names the resolver doesn't know still go by name.
+/// </summary>
+public class TunnelNameResolverTests
+{
+    private static readonly RemoteCertificateValidationCallback TrustAll = (_, _, _, _) => true;
+
+    /// <summary>Opens a plain connection to the loopback DoH server, wherever the URL points.</summary>
+    private static TunnelNameResolver.Opener ToServer(DohTestServer doh) => async (_, _, ct) =>
+    {
+        var c = new TcpClient();
+        await c.ConnectAsync(IPAddress.Loopback, doh.Port, ct);
+        return c.GetStream();
+    };
+
+    [Fact]
+    public async Task Answer_is_used_and_cached()
+    {
+        await using var doh = new DohTestServer { ["public.example"] = IPAddress.Parse("203.0.113.7") };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+
+        var first = await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+        var second = await r.ResolveAsync("public.example.", doh.Url, "route", ToServer(doh), CancellationToken.None);
+
+        Assert.Equal(IPAddress.Parse("203.0.113.7"), first);
+        Assert.Equal(first, second);
+        Assert.Equal(1, doh.Queries);
+    }
+
+    [Fact]
+    public async Task Unknown_name_gives_null_and_is_remembered()
+    {
+        await using var doh = new DohTestServer();
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+        IPAddress? reported = IPAddress.None;
+        r.Resolved += (_, _, a) => reported = a;
+
+        Assert.Null(await r.ResolveAsync("internal.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        Assert.Null(await r.ResolveAsync("internal.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        Assert.Equal(1, doh.Queries);
+        Assert.Null(reported);
+    }
+
+    [Fact]
+    public async Task Slow_resolver_gives_null_and_is_skipped_for_the_route()
+    {
+        await using var doh = new DohTestServer { Delay = TimeSpan.FromSeconds(10), ["public.example"] = IPAddress.Loopback };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll, Timeout = TimeSpan.FromMilliseconds(500) };
+        string? failure = null;
+        r.Failed += (_, _, e) => failure = e;
+
+        Assert.Null(await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        Assert.Contains("no answer", failure);
+        var queries = doh.Queries;
+        Assert.Null(await r.ResolveAsync("other.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        Assert.Equal(queries, doh.Queries);   // skipped, not asked again
+    }
+
+    [Fact]
+    public async Task Server_error_gives_null()
+    {
+        await using var doh = new DohTestServer { ServerFailure = true };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+        Assert.Null(await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(NameResolver.PublicDns, null, null, new[] { ResolveOptions.CloudflareUrl, ResolveOptions.GoogleUrl })]
+    [InlineData(NameResolver.TunnelServer, null, null, new string[0])]
+    [InlineData(NameResolver.PublicDns, NameResolver.TunnelServer, null, new string[0])]          // the rule wins
+    [InlineData(NameResolver.TunnelServer, NameResolver.PublicDns, null, new[] { ResolveOptions.CloudflareUrl, ResolveOptions.GoogleUrl })]
+    [InlineData(NameResolver.TunnelServer, NameResolver.Cloudflare, null, new[] { ResolveOptions.CloudflareUrl })]
+    [InlineData(NameResolver.PublicDns, NameResolver.Google, null, new[] { ResolveOptions.GoogleUrl })]
+    [InlineData(NameResolver.PublicDns, NameResolver.Custom, "https://dns.example/q", new[] { "https://dns.example/q" })]
+    [InlineData(NameResolver.PublicDns, NameResolver.Custom, "http://dns.example/q", new string[0])]  // not https
+    [InlineData(NameResolver.PublicDns, NameResolver.Custom, null, new string[0])]
+    public void Resolver_urls_for_a_rule(NameResolver app, NameResolver? rule, string? ruleUrl, string[] expected)
+    {
+        var o = new ResolveOptions { Resolver = app };
+        Assert.Equal(expected, o.ResolverUrlsFor(new Rule { Resolver = rule, ResolverUrl = ruleUrl }));
+    }
+
+    [Fact]
+    public void Public_dns_is_the_default()
+    {
+        Assert.Equal(NameResolver.PublicDns, new ResolveOptions().Resolver);
+        Assert.Equal(NameResolver.PublicDns, Profile.CreateDefault().Options.Resolve.Resolver);
+    }
+
+    [Fact]
+    public async Task Next_server_is_asked_when_the_first_fails()
+    {
+        await using var broken = new DohTestServer { ServerFailure = true };
+        await using var second = new DohTestServer { ["public.example"] = IPAddress.Parse("203.0.113.7") };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+        TunnelNameResolver.Opener open = async (host, _, ct) =>
+        {
+            var c = new TcpClient();
+            await c.ConnectAsync(IPAddress.Loopback, host == "first.test" ? broken.Port : second.Port, ct);
+            return c.GetStream();
+        };
+
+        var addr = await r.ResolveAsync("public.example", ["https://first.test/dns-query", "https://second.test/dns-query"],
+            "route", open, CancellationToken.None);
+
+        Assert.Equal(IPAddress.Parse("203.0.113.7"), addr);
+        Assert.Equal(1, second.Queries);
+    }
+
+    [Fact]
+    public async Task Next_server_is_not_asked_when_the_first_does_not_know_the_name()
+    {
+        await using var first = new DohTestServer();   // answers NXDOMAIN
+        await using var second = new DohTestServer { ["internal.example"] = IPAddress.Parse("203.0.113.7") };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+        TunnelNameResolver.Opener open = async (host, _, ct) =>
+        {
+            var c = new TcpClient();
+            await c.ConnectAsync(IPAddress.Loopback, host == "first.test" ? first.Port : second.Port, ct);
+            return c.GetStream();
+        };
+
+        Assert.Null(await r.ResolveAsync("internal.example", ["https://first.test/dns-query", "https://second.test/dns-query"],
+            "route", open, CancellationToken.None));
+        Assert.Equal(0, second.Queries);
+    }
+
+    [Fact]
+    public void Rule_choice_is_saved_and_left_out_when_unset()
+    {
+        var p = Profile.CreateDefault();
+        var rules = System.Text.Json.Nodes.JsonNode.Parse(SluiceProfileSerializer.Serialize(p))!["rules"]!.AsArray();
+        Assert.All(rules, r => Assert.Null(r!["resolver"]));   // unset: not written, so old profiles read the same
+
+        p.Rules.Insert(0, new Rule { Name = "Campus", Targets = "*.example", Resolver = NameResolver.TunnelServer });
+        p.Rules.Insert(0, new Rule { Name = "Own", Targets = "*.test", Resolver = NameResolver.Custom, ResolverUrl = "https://dns.example/q" });
+        var back = SluiceProfileSerializer.Parse(SluiceProfileSerializer.Serialize(p));
+        Assert.Equal(NameResolver.TunnelServer, back.Rules.First(r => r.Name == "Campus").Resolver);
+        Assert.Equal("https://dns.example/q", back.Rules.First(r => r.Name == "Own").ResolverUrl);
+        Assert.Null(back.Rules.First(r => r.IsDefault).Resolver);
+    }
+
+    private static (RoutingEngine Engine, FakeIpPool Pool) Engine(Profile profile, DohTestServer doh)
+    {
+        var rule = profile.Rules.First(r => r.IsDefault);
+        rule.Resolver ??= NameResolver.Custom;   // keeps a test's own choice (tunnel server)
+        rule.ResolverUrl = doh.Url;
+        var pool = new FakeIpPool();
+        var engine = new RoutingEngine(profile) { Placeholders = pool };
+        engine.NameResolver.CertificateCheck = TrustAll;
+        return (engine, pool);
+    }
+
+    private static Profile ThroughSocks(Socks5TestServer upstream, NameResolver? ruleResolver = null)
+    {
+        var profile = Profile.CreateDefault();
+        profile.Tunnels.Add(new Tunnel { Id = 100, Type = TunnelType.Socks5, Address = "127.0.0.1", Port = upstream.Port });
+        var rule = profile.Rules.First(r => r.IsDefault);
+        rule.Action = RuleAction.ViaTunnel(100);
+        rule.Resolver = ruleResolver;
+        return profile;
+    }
+
+    private static async Task EchoThrough(Socks5Inbound inbound, IPAddress placeholder, int port)
+    {
+        using var c = new TcpClient();
+        await c.ConnectAsync(inbound.LocalEndPoint);
+        await ProxyHandshake.Socks5Async(c.GetStream(), placeholder.ToString(), port, null, null, CancellationToken.None);
+        var s = c.GetStream();
+        await s.WriteAsync("ping"u8.ToArray());
+        var back = new byte[4];
+        await s.ReadExactlyAsync(back).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("ping", Encoding.ASCII.GetString(back));
+    }
+
+    [Fact]
+    public async Task Engine_sends_the_tunnel_the_address_and_asks_through_the_tunnel()
+    {
+        await using var echo = new EchoServer();
+        await using var upstream = new Socks5TestServer();
+        await using var doh = new DohTestServer { ["public.example"] = IPAddress.Loopback };
+        var (engine, pool) = Engine(ThroughSocks(upstream), doh);
+        await using var inbound = new Socks5Inbound(engine, new IPEndPoint(IPAddress.Loopback, 0));
+        inbound.Start();
+        var log = new ConcurrentQueue<string>();
+        engine.Tracker.Level = LogLevel.Verbose;
+        engine.Tracker.Log += (_, m) => log.Enqueue(m);
+
+        var acceptedBefore = upstream.Accepted;
+        await EchoThrough(inbound, pool.GetOrAdd("public.example"), echo.Port);
+
+        Assert.Equal($"127.0.0.1:{echo.Port}", upstream.LastTarget);
+        Assert.Equal(1, doh.Queries);
+        Assert.Equal(2, upstream.Accepted - acceptedBefore);   // the DoH request went through the tunnel too
+        Assert.Contains(log, m => m.Contains("public.example resolved by") && m.Contains("127.0.0.1"));
+    }
+
+    private sealed class NoReply : IInboundReply
+    {
+        public Task SuccessAsync(CancellationToken ct) => Task.CompletedTask;
+        public Task FailAsync(Exception error, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    // The way captured connections arrive (TransparentInbound): the capture already put the name back, and marks it.
+    [Fact]
+    public async Task Engine_looks_up_names_a_capture_hands_over()
+    {
+        await using var echo = new EchoServer();
+        await using var upstream = new Socks5TestServer();
+        await using var doh = new DohTestServer { ["public.example"] = IPAddress.Loopback };
+        var (engine, _) = Engine(ThroughSocks(upstream), doh);
+
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var app = new TcpClient();
+        await app.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        var appSide = await listener.AcceptSocketAsync();
+        listener.Stop();
+        var run = engine.HandleAsync(appSide, new InboundRequest("public.example", echo.Port, 0, null, FakeName: true),
+            new NoReply(), CancellationToken.None);
+
+        var s = app.GetStream();
+        await s.WriteAsync("ping"u8.ToArray());
+        var back = new byte[4];
+        await s.ReadExactlyAsync(back).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        app.Close();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal($"127.0.0.1:{echo.Port}", upstream.LastTarget);
+        Assert.Equal(1, doh.Queries);
+    }
+
+    [Fact]
+    public async Task Engine_sends_a_name_the_resolver_does_not_know()
+    {
+        await using var echo = new EchoServer();
+        await using var upstream = new Socks5TestServer();
+        await using var doh = new DohTestServer();   // knows nothing: "echo.test" is only known by the tunnel server
+        var (engine, pool) = Engine(ThroughSocks(upstream), doh);
+        await using var inbound = new Socks5Inbound(engine, new IPEndPoint(IPAddress.Loopback, 0));
+        inbound.Start();
+
+        await EchoThrough(inbound, pool.GetOrAdd("echo.test"), echo.Port);
+
+        Assert.Equal($"echo.test:{echo.Port}", upstream.LastTarget);
+        Assert.Equal(1, doh.Queries);
+    }
+
+    [Fact]
+    public async Task Rule_with_tunnel_server_sends_the_name_without_asking()
+    {
+        await using var echo = new EchoServer();
+        await using var upstream = new Socks5TestServer();
+        await using var doh = new DohTestServer { ["echo.test"] = IPAddress.Parse("203.0.113.9") };
+        var (engine, pool) = Engine(ThroughSocks(upstream, NameResolver.TunnelServer), doh);
+        await using var inbound = new Socks5Inbound(engine, new IPEndPoint(IPAddress.Loopback, 0));
+        inbound.Start();
+
+        await EchoThrough(inbound, pool.GetOrAdd("echo.test"), echo.Port);
+
+        Assert.Equal($"echo.test:{echo.Port}", upstream.LastTarget);
+        Assert.Equal(0, doh.Queries);
+    }
+
+    [Fact]
+    public async Task Names_sent_by_a_socks_client_are_not_looked_up()
+    {
+        await using var echo = new EchoServer();
+        await using var upstream = new Socks5TestServer();
+        await using var doh = new DohTestServer { ["echo.test"] = IPAddress.Parse("203.0.113.9") };
+        var (engine, _) = Engine(ThroughSocks(upstream), doh);
+        await using var inbound = new Socks5Inbound(engine, new IPEndPoint(IPAddress.Loopback, 0));
+        inbound.Start();
+
+        using var c = new TcpClient();
+        await c.ConnectAsync(inbound.LocalEndPoint);
+        await ProxyHandshake.Socks5Async(c.GetStream(), "echo.test", echo.Port, null, null, CancellationToken.None);
+
+        Assert.Equal($"echo.test:{echo.Port}", upstream.LastTarget);
+        Assert.Equal(0, doh.Queries);
+    }
+}
+
+/// <summary>A loopback DNS-over-HTTPS server (RFC 8484 POST) answering A queries from a table; others are NXDOMAIN.</summary>
+public sealed class DohTestServer : IAsyncDisposable
+{
+    private static readonly Lazy<X509Certificate2> Cert = new(() =>
+    {
+        using var key = RSA.Create(2048);
+        var req = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var c = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return X509CertificateLoader.LoadPkcs12(c.Export(X509ContentType.Pfx), null);
+    });
+
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Dictionary<string, IPAddress> _names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Task _loop;
+    private int _queries;
+
+    public int Port { get; }
+    public string Url => $"https://127.0.0.1:{Port}/dns-query";
+    public int Queries => Volatile.Read(ref _queries);
+    public TimeSpan Delay { get; init; }
+    public bool ServerFailure { get; init; }
+
+    public IPAddress this[string name] { set => _names[name] = value; }
+
+    public DohTestServer()
+    {
+        _listener.Start();
+        Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        _loop = Task.Run(AcceptLoop);
+    }
+
+    private async Task AcceptLoop()
+    {
+        while (!_cts.IsCancellationRequested)
+        {
+            TcpClient c;
+            try { c = await _listener.AcceptTcpClientAsync(_cts.Token); }
+            catch { return; }
+            _ = Task.Run(async () =>
+            {
+                using (c)
+                {
+                    try { await ServeAsync(c.GetStream(), _cts.Token); } catch { /* test server */ }
+                }
+            });
+        }
+    }
+
+    private async Task ServeAsync(NetworkStream net, CancellationToken ct)
+    {
+        await using var tls = new SslStream(net);
+        await tls.AuthenticateAsServerAsync(Cert.Value);
+        while (!ct.IsCancellationRequested)
+        {
+            var head = await ReadHeadAsync(tls, ct);
+            if (head is null) return;
+            var length = head.Split("\r\n").Select(l => l.Split(':', 2))
+                .Where(p => p.Length == 2 && p[0].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                .Select(p => int.Parse(p[1].Trim())).FirstOrDefault();
+            var body = new byte[length];
+            await tls.ReadExactlyAsync(body, ct);
+            Interlocked.Increment(ref _queries);
+            if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+
+            var q = DnsMessage.TryParseQuery(body)!;
+            var known = _names.TryGetValue(q.Name.TrimEnd('.'), out var ip);
+            var answer = DnsMessage.BuildResponse(body, q, known ? [ip!] : [], 30,
+                rcode: ServerFailure ? (byte)2 : known ? (byte)0 : (byte)3);
+            var header = $"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: {answer.Length}\r\n\r\n";
+            await tls.WriteAsync(Encoding.ASCII.GetBytes(header), ct);
+            await tls.WriteAsync(answer, ct);
+            await tls.FlushAsync(ct);
+        }
+    }
+
+    private static async Task<string?> ReadHeadAsync(Stream s, CancellationToken ct)
+    {
+        var sb = new StringBuilder();
+        var one = new byte[1];
+        while (!sb.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+        {
+            if (await s.ReadAsync(one, ct) == 0) return null;
+            sb.Append((char)one[0]);
+        }
+        return sb.ToString();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        _listener.Stop();
+        try { await _loop; } catch { }
+    }
+}

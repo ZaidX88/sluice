@@ -153,11 +153,32 @@ The flow is drawn in [ARCHITECTURE.md](../ARCHITECTURE.md#the-dns-path).
 | `DnsRedirector` | Pure packet logic: `TryAnswer(ip packet)` (Windows) or `TryAnswerQuery(dns message)` (Linux server) returns a reply, or null to let the query go to a real resolver. Faked A → one fake address, TTL 5 s; AAAA / HTTPS / SVCB → no data (no IPv6 fakes, and those records can carry real address hints). Queries from `DnsResolver`'s own port are never touched. |
 | `DnsResolver` | Sluice's stub resolver: UDP from one fixed local port to the system's DNS servers (`SystemDnsServers()`: active non-loopback interfaces, IPv4 first; Linux capture passes `LinuxDnsServer.UpstreamServers` instead), A then AAAA, 3 s timeout per server. A server that fails (SERVFAIL, REFUSED, no answer) passes the name to the next one; only NXDOMAIN ends the search (#233). Answers are cached for their TTL, at most 60 s (TTL 0 isn't cached), and the cache holds at most 1000 names, dropping expired ones first, then those expiring soonest. Falls back to the OS resolver (filtering out fake answers) when no server is known. |
 | `DnsMessage` | Minimal RFC 1035 wire format: parse a one-question query, build answers and queries, read A/AAAA replies. |
+| `TunnelNameResolver` | DNS-over-HTTPS (RFC 8484 POST, A records) asked **through a connection's own tunnel or chain** (#363). `RoutingEngine.NameResolver`; see below. |
 
 The capture owns these objects (one `FakeIpPool`, `DnsResolver`, `DnsRedirector` per capture run); the engine sees
 `HostResolver`, and the pool through `ITrafficCapture.FakeIps`, which whoever starts the capture gives to
 `RoutingEngine.Placeholders` and clears when it stops (the CLI; the desktop app's `EngineHost`). When capture is off,
 fake IPs are not handed out and Sluice resolves through the OS.
+
+**Who looks up a faked name (#363).** A faked name going to a tunnel or chain used to reach the tunnel by name, so
+the tunnel server's own DNS looked it up; some servers can't resolve some public names. `ResolveOptions.Resolver`
+(app-wide: `PublicDns`, the default, or `TunnelServer` when the Settings switch is off) and a rule's own
+`Rule.Resolver` (null = the app-wide one) choose; `ResolveOptions.ResolverUrlsFor(rule)` gives the DNS-over-HTTPS
+servers to ask, in order: `PublicDns` → Cloudflare (`https://1.1.1.1/dns-query`), then Google
+(`https://8.8.8.8/dns-query`; DNS-over-HTTPS servers are given by address, so reaching them never needs the tunnel server's DNS); `Cloudflare` or `Google` → that one; `Custom` → the rule's `ResolverUrl` (an https URL;
+none or an invalid one counts as `TunnelServer`); `TunnelServer` → none. Before connecting,
+`RoutingEngine.HandleAsync` asks them through the same route with `TunnelNameResolver`
+(`TunnelConnector.ConnectAsync` to the server, HTTP/1.1 over TLS, connections pooled per route for 20 s) and sends the
+tunnel the first IPv4 address. The first server that answers decides: NXDOMAIN or no IPv4 address → the name is sent
+as before (the next server isn't asked; names only the tunnel server's network knows keep working). A server that
+fails or doesn't answer within 10 s (one retry on a fresh connection; a TLS handshake through a slow SSH link needs
+the time) passes the name to the next, and is skipped for that route for 15 s, logged at Normal; when none answers,
+the name is sent. Answers are cached per server (TTL, at most 60 s; "not found" 60 s; 1000 names). Only names that
+came from Sluice's fake DNS are looked up (`InboundRequest.FakeName`, set by `TransparentInbound` for captured
+connections, and a placeholder a SOCKS5 client sends, #225): a name given by a SOCKS5 or HTTP client goes to the
+tunnel as it is. A name the public DNS knows by a different address than the tunnel server's network (a campus or
+company site) needs a rule whose `Resolver` is `TunnelServer`. Direct and block routes, UDP flows, the exclusion list
+and the resolution of tunnel server addresses are unchanged. `Reload` and `HostResolver` close the pooled connections.
 
 ## UDP
 

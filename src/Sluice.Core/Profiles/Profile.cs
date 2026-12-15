@@ -127,6 +127,15 @@ public sealed class Rule
 
     public RuleAction Action { get; set; } = RuleAction.Direct;
 
+    /// <summary>
+    /// Who looks up names for this rule's tunnelled connections; null = the app-wide
+    /// <see cref="ResolveOptions.Resolver"/> (#363).
+    /// </summary>
+    public NameResolver? Resolver { get; set; }
+
+    /// <summary>The rule's own DNS-over-HTTPS server (https://host/path) for <see cref="NameResolver.Custom"/>.</summary>
+    public string? ResolverUrl { get; set; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsDefault => string.Equals(Name, "Default", StringComparison.OrdinalIgnoreCase);
 }
@@ -141,6 +150,53 @@ public sealed class ResolveOptions
     public string ExclusionList { get; set; } = "%ComputerName%; localhost; *.local";
     public bool OnlyFromListMode { get; set; }
     public int DnsUdpMode { get; set; }
+
+    /// <summary>
+    /// Who looks up names for connections that go to a tunnel or chain (#363): <see cref="NameResolver.PublicDns"/>
+    /// (default: Cloudflare, then Google, asked through that same tunnel, so the tunnel gets an address) or
+    /// <see cref="NameResolver.TunnelServer"/> (the name goes to the tunnel). Names the public DNS doesn't know still go
+    /// by name. A rule's <see cref="Rule.Resolver"/> overrides it.
+    /// </summary>
+    public NameResolver Resolver { get; set; } = NameResolver.PublicDns;
+
+    /// <summary>Cloudflare's DNS-over-HTTPS endpoint, by address so no lookup is needed to reach it.</summary>
+    public const string CloudflareUrl = "https://1.1.1.1/dns-query";
+
+    /// <summary>Google's DNS-over-HTTPS endpoint, by address like Cloudflare's: a name would need the tunnel server's DNS.</summary>
+    public const string GoogleUrl = "https://8.8.8.8/dns-query";
+
+    /// <summary>True for an absolute https URL with a host; the UI uses it to check a rule's own server.</summary>
+    public static bool IsValidResolverUrl(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.Host.Length > 0;
+
+    /// <summary>
+    /// The DNS-over-HTTPS servers to ask, in order, for a rule's tunnelled names (its own choice, else the app-wide
+    /// one); empty when the name goes to the tunnel server (TunnelServer, or Custom without a valid URL). When none
+    /// answers, the name goes to the tunnel server too.
+    /// </summary>
+    public IReadOnlyList<string> ResolverUrlsFor(Rule rule) => (rule.Resolver ?? Resolver) switch
+    {
+        NameResolver.PublicDns => [CloudflareUrl, GoogleUrl],
+        NameResolver.Cloudflare => [CloudflareUrl],
+        NameResolver.Google => [GoogleUrl],
+        NameResolver.Custom when IsValidResolverUrl(rule.ResolverUrl) => [rule.ResolverUrl!.Trim()],
+        _ => [],
+    };
+}
+
+/// <summary>Who looks up names for tunnelled connections (#363). Every DNS server is asked through the tunnel.</summary>
+public enum NameResolver
+{
+    /// <summary>The name is sent to the tunnel and its server looks it up (the behaviour before #363).</summary>
+    TunnelServer,
+    /// <summary>Cloudflare, then Google if Cloudflare fails, then the tunnel server (the default).</summary>
+    PublicDns,
+    /// <summary>Cloudflare only (1.1.1.1), then the tunnel server.</summary>
+    Cloudflare,
+    /// <summary>Google only (8.8.8.8), then the tunnel server.</summary>
+    Google,
+    /// <summary>The rule's own DNS-over-HTTPS server (<see cref="Rule.ResolverUrl"/>), then the tunnel server.</summary>
+    Custom,
 }
 
 public sealed class ProfileOptions

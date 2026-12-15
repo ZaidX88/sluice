@@ -490,3 +490,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
 - Live sing-box tests on Linux (2026-12-07, #346): `LiveSingBoxTests`, `SshSingBoxTests` and `LiveSshTests` looked for
   `sing-box.exe` only, so on Linux (and in CI's Linux job) they returned at once. They now pick `sing-box` there, and
   the dead-link tests freeze the test server with `SIGSTOP`/`SIGCONT` on Linux instead of `NtSuspendProcess`.
+- Names looked up through the tunnel (2026-12-15, #363, #364, #365): a tunnel server whose DNS couldn't resolve a
+  public name (SSH server, `Temporary failure in name resolution`) failed the site. Faked names going to a tunnel or
+  chain are now looked up with DNS-over-HTTPS through that route (Cloudflare, then Google, by default; a switch in
+  Settings, and a choice per rule), and the tunnel gets the address; names the resolver doesn't know, or when none
+  answers, still go by name. A live run showed a campus site that public DNS knows by its outside address failing, so
+  such sites need a rule that uses the tunnel's server. `TunnelNameResolver`.

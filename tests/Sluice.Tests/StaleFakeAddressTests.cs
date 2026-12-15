@@ -103,6 +103,7 @@ public class StaleFakeAddressTests
         profile.Tunnels.Add(new Tunnel { Id = 100, Type = TunnelType.Socks5, Address = "127.0.0.1", Port = upstream.Port });
         profile.Rules.First(r => r.IsDefault).Action = RuleAction.ViaTunnel(100);
         var pool = new FakeIpPool();
+        profile.Options.Resolve.Resolver = NameResolver.TunnelServer;   // the name itself goes to the tunnel (not #363's lookup)
         var placeholder = pool.GetOrAdd("app.example");
         var engine = new RoutingEngine(profile) { Placeholders = pool };
         await using var inbound = new Socks5Inbound(engine, new IPEndPoint(IPAddress.Loopback, 0));

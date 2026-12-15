@@ -12,6 +12,15 @@ are **Unreleased** together with the coming version's section, with the install 
 
 ## [Unreleased]
 
+### Added
+
+- Names of sites you open through a tunnel are now looked up with public DNS (Cloudflare, then Google if Cloudflare
+  fails), asked through the tunnel itself, and the tunnel gets the address. Sites now open through tunnel servers
+  whose own DNS can't find them. Names the public DNS doesn't know still go to the tunnel's server as before. A switch
+  in Settings turns this off; each rule can choose public DNS, Cloudflare or Google only, the tunnel's server, or your
+  own DNS-over-HTTPS server. A campus or company network's own sites may need a rule that uses the tunnel's server
+  (#363).
+
 ### Fixed
 
 - Windows: a captured connection that stays idle for more than 10 minutes (an SSH session without keepalive, a pooled

@@ -452,6 +452,8 @@ public sealed class EngineHost : IAsyncDisposable
         }
         _interceptor = i;
         Engine.Placeholders = i.FakeIps;   // SOCKS5 clients that resolve names themselves get placeholders (#225)
+        // Looked-up addresses kept between runs (#374); set once, since setting it reads the file again.
+        Engine.NameCachePath ??= Sluice.Core.Dns.TunnelNameResolver.DefaultStatePath;
         StateChanged?.Invoke();
         Engine.WarmUpTunnels();   // connect the rules' tunnels now, not on the first captured connection
         return null;

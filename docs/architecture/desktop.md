@@ -137,7 +137,8 @@ banner.
 The **Settings page** (#149, rules in #147) shows what most people change in three short sections: General (start-up,
 tray, tunnel notifications), Privacy (names looked up through the tunnel or on this PC; with "through the tunnel",
 a switch "Look up tunnelled names with public DNS", on by default, #363: `NetworkSettings.Resolver` `PublicDns` or
-`TunnelServer`) and Tunnels (idle
+`TunnelServer`; `EngineHost` sets `RoutingEngine.NameCachePath` when capture first starts, so looked-up addresses are
+kept between runs, #374) and Tunnels (idle
 stop, and UDP worded without "UDP", with the same four choices on Windows and Linux since #200). Everything else is
 under **Advanced**, closed by default and remembered in `AppSettings.SettingsAdvancedOpen`: the names list and invert,
 leak prevention, other DNS query types, the connection switches, the log and the SOCKS5 port (applied when the field

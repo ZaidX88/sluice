@@ -504,3 +504,5 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   at most 2 s, then goes by name, with one retry by address if that fails before opening; a tunnel that connects opens
   its rules' DNS connections at once. `TunnelNameResolver.ResolveWithinAsync`, `RoutingEngine.NameLookupWait`,
   `NameCachePath`.
+- The desktop app keeps looked-up DNS addresses between runs (2026-12-16, #374): `EngineHost` sets
+  `RoutingEngine.NameCachePath` (from #368) the first time capture starts, as the CLI does.

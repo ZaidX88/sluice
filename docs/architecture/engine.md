@@ -168,17 +168,27 @@ servers to ask, in order: `PublicDns` → Cloudflare (`https://1.1.1.1/dns-query
 (`https://8.8.8.8/dns-query`; DNS-over-HTTPS servers are given by address, so reaching them never needs the tunnel server's DNS); `Cloudflare` or `Google` → that one; `Custom` → the rule's `ResolverUrl` (an https URL;
 none or an invalid one counts as `TunnelServer`); `TunnelServer` → none. Before connecting,
 `RoutingEngine.HandleAsync` asks them through the same route with `TunnelNameResolver`
-(`TunnelConnector.ConnectAsync` to the server, HTTP/1.1 over TLS, connections pooled per route for 20 s) and sends the
-tunnel the first IPv4 address. The first server that answers decides: NXDOMAIN or no IPv4 address → the name is sent
-as before (the next server isn't asked; names only the tunnel server's network knows keep working). A server that
-fails or doesn't answer within 10 s (one retry on a fresh connection; a TLS handshake through a slow SSH link needs
-the time) passes the name to the next, and is skipped for that route for 15 s, logged at Normal; when none answers,
-the name is sent. Answers are cached per server (TTL, at most 60 s; "not found" 60 s; 1000 names). Only names that
+(`TunnelConnector.ConnectAsync` to the server; HTTP/2 over TLS when the server offers it, so lookups share one
+connection; kept per route for 5 minutes idle, with HTTP/2 keep-alive pings) and sends the tunnel the first IPv4
+address. The first server that answers decides: NXDOMAIN or no IPv4 address → the name is sent as before (the next
+server isn't asked; names only the tunnel server's network knows keep working). A server that fails fast (an error
+reply, a refused connection; one retry on a fresh connection) passes the name to the next; one that doesn't answer
+within 10 s ends the lookup (the route is slow, so the next server would be too, #368) and its connection is retired
+for new lookups but closed only later, so the other lookups on it aren't cancelled. A failed server is skipped for
+that route for 15 s, logged at Normal once; when none answers, the name is sent. **Speed on slow links (#368):** a
+connection waits at most `RoutingEngine.NameLookupWait` (2 s) for its address (`ResolveWithinAsync`); past it the name
+is sent and the lookup finishes in the background, filling the cache; if sending the name fails before the connection
+opens and the lookup has found an address by then, the connection is tried once more with it. Answers are cached per
+server for their TTL (at most 1 hour; "not found" 5 minutes; 5000 names); an expired address is still used at once for
+up to a day while a fresh one is asked for in the background. When a tunnel connects, the first server of each rule
+that uses it gets its connection opened (`WarmUp`). `RoutingEngine.NameCachePath` keeps the addresses between runs
+(`dns-cache.json` next to `fake-dns.json`; written every 5 minutes when changed and on dispose; set by the CLI, the
+desktop app's `EngineHost` is a UI follow-up). Only names that
 came from Sluice's fake DNS are looked up (`InboundRequest.FakeName`, set by `TransparentInbound` for captured
 connections, and a placeholder a SOCKS5 client sends, #225): a name given by a SOCKS5 or HTTP client goes to the
 tunnel as it is. A name the public DNS knows by a different address than the tunnel server's network (a campus or
 company site) needs a rule whose `Resolver` is `TunnelServer`. Direct and block routes, UDP flows, the exclusion list
-and the resolution of tunnel server addresses are unchanged. `Reload` and `HostResolver` close the pooled connections.
+and the resolution of tunnel server addresses are unchanged. `Reload` and `HostResolver` close the kept connections.
 
 ## UDP
 

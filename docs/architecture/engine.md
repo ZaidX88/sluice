@@ -182,8 +182,8 @@ opens and the lookup has found an address by then, the connection is tried once 
 server for their TTL (at most 1 hour; "not found" 5 minutes; 5000 names); an expired address is still used at once for
 up to a day while a fresh one is asked for in the background. When a tunnel connects, the first server of each rule
 that uses it gets its connection opened (`WarmUp`). `RoutingEngine.NameCachePath` keeps the addresses between runs
-(`dns-cache.json` next to `fake-dns.json`; written every 5 minutes when changed and on dispose; set by the CLI, the
-desktop app's `EngineHost` is a UI follow-up). Only names that
+(`dns-cache.json` next to `fake-dns.json`; written every 5 minutes when changed and on dispose; set by the CLI and by the
+desktop app's `EngineHost` when capture first starts, #374). Only names that
 came from Sluice's fake DNS are looked up (`InboundRequest.FakeName`, set by `TransparentInbound` for captured
 connections, and a placeholder a SOCKS5 client sends, #225): a name given by a SOCKS5 or HTTP client goes to the
 tunnel as it is. A name the public DNS knows by a different address than the tunnel server's network (a campus or

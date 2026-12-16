@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Sluice.Core.Profiles;
@@ -17,8 +18,27 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
 {
     private readonly ConcurrentDictionary<int, DateTime> _failedUntil = new();
     private readonly ConcurrentDictionary<int, int> _pidAffinity = new();
+    private readonly ConcurrentDictionary<int, RecentTimes> _openTimes = new();
+    private readonly ConcurrentDictionary<int, DateTime> _slowUntil = new();
 
     public TimeSpan DirectConnectTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>Redundancy chains: how long an open may take before the next tunnel is tried too, until the tunnel
+    /// has enough recent open times to judge (the chain's timeout is always the ceiling).</summary>
+    public TimeSpan RaceFallback { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Redundancy chains: the next tunnel is never tried sooner than this. Opens through a tunnel vary little
+    /// (about one round trip), so their 95th percentile is barely above the usual time and ordinary jitter passed it:
+    /// a live test with 0.3 s raced 13 times a run, through tunnels sharing one link, and was slower (#371).</summary>
+    public TimeSpan RaceMin { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>A redundancy chain also tried its next tunnel because the current one was slow: chain name, the slow
+    /// tunnel, the next tunnel, how long the slow one had taken.</summary>
+    public event Action<string, Tunnel, Tunnel, TimeSpan>? Raced;
+
+    /// <summary>A redundancy chain's slow tunnel lost the race: chain name, the slow tunnel, the winner, and how long
+    /// the slow one now goes last (the chain's recheck time).</summary>
+    public event Action<string, Tunnel, Tunnel, TimeSpan>? Outraced;
 
     /// <summary>
     /// Resolves hostnames Sluice itself connects to (direct targets, proxy addresses).
@@ -69,29 +89,7 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
                 return await ThroughHopsAsync(hops, host, port, DirectConnectTimeout, ct);
 
             case ChainType.Redundancy:
-            {
-                var timeout = TimeSpan.FromSeconds(Math.Max(1, chain.RedundancyTimeoutSeconds));
-                var recheck = TimeSpan.FromSeconds(Math.Max(1, chain.RedundancyRecheckSeconds));
-                var errors = new List<string>();
-                foreach (var p in hops)
-                {
-                    if (_failedUntil.TryGetValue(p.Id, out var until) && until > DateTime.UtcNow) continue;
-                    try
-                    {
-                        var c = await ThroughHopsAsync([p], host, port, timeout, ct);
-                        _failedUntil.TryRemove(p.Id, out _);
-                        return c;
-                    }
-                    catch (Exception ex) when (ex is IOException or SocketException or TimeoutException)
-                    {
-                        _failedUntil[p.Id] = DateTime.UtcNow + recheck;
-                        errors.Add($"{p}: {ex.Message}");
-                    }
-                }
-                if (chain.RedundancyDirectFallback)
-                    return await OpenTcpAsync(host, port, DirectConnectTimeout, ct);
-                throw new ProxyException($"All tunnels in chain '{chain.Name}' failed: {string.Join("; ", errors)}");
-            }
+                return await RedundancyAsync(chain, hops, host, port, ct);
 
             case ChainType.LoadBalancing:
             {
@@ -111,6 +109,97 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
                 throw new NotSupportedException(chain.Type.ToString());
         }
     }
+
+    /// <summary>
+    /// Tries the chain's tunnels in order, each for at most the chain's timeout. When the one being tried takes longer
+    /// than it usually does (about its 95th percentile, see <see cref="RecentTimes"/>), the next tunnel is tried too and
+    /// the first connection that opens is used (#371): one slow tunnel no longer holds every connection for the full
+    /// timeout. At most one extra attempt per connection; opening twice is safe, since no app data was sent yet. The
+    /// slower attempt is left to finish (so a tunnel session it is starting isn't cut off) and its connection closed.
+    /// A tunnel that lost a race goes last for the chain's recheck time, as a failed one is skipped for it.
+    /// </summary>
+    private async Task<TcpClient> RedundancyAsync(TunnelChain chain, List<Tunnel> hops, string host, int port,
+        CancellationToken ct)
+    {
+        var timeout = TimeSpan.FromSeconds(Math.Max(1, chain.RedundancyTimeoutSeconds));
+        var recheck = TimeSpan.FromSeconds(Math.Max(1, chain.RedundancyRecheckSeconds));
+        var errors = new List<string>();
+        var now = DateTime.UtcNow;
+        // Failed tunnels are skipped; ones that recently lost a race go last (still tried if the others fail).
+        var queue = new Queue<Tunnel>(hops
+            .Where(p => !(_failedUntil.TryGetValue(p.Id, out var until) && until > now))
+            .OrderBy(p => _slowUntil.TryGetValue(p.Id, out var until) && until > now));   // stable: keeps chain order
+        var running = new Dictionary<Task<TcpClient>, (Tunnel Tunnel, long Started)>();
+        using var timers = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var raced = false;
+        Tunnel? outraced = null;   // the tunnel that was slow when the next one was started
+        try
+        {
+            while (true)
+            {
+                if (running.Count == 0)
+                {
+                    if (!queue.TryDequeue(out var p)) break;
+                    running[ThroughHopsAsync([p], host, port, timeout, ct)] = (p, Stopwatch.GetTimestamp());
+                }
+                Task? timer = null;
+                if (!raced && running.Count == 1 && queue.Count > 0)
+                {
+                    var (first, started) = running.Values.First();
+                    var left = OpenTimes(first.Id).HedgeAfter(RaceFallback, RaceMin, timeout) - Stopwatch.GetElapsedTime(started);
+                    timer = left > TimeSpan.Zero ? Task.Delay(left, timers.Token) : Task.CompletedTask;
+                }
+                var done = timer is null ? await Task.WhenAny(running.Keys) : await Task.WhenAny([.. running.Keys, timer]);
+                if (done == timer)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    raced = true;
+                    var slow = running.Values.First();
+                    outraced = slow.Tunnel;
+                    var next = queue.Dequeue();
+                    Raced?.Invoke(chain.Name, slow.Tunnel, next, Stopwatch.GetElapsedTime(slow.Started));
+                    running[ThroughHopsAsync([next], host, port, timeout, ct)] = (next, Stopwatch.GetTimestamp());
+                    continue;
+                }
+                var task = (Task<TcpClient>)done;
+                var (tunnel, began) = running[task];
+                running.Remove(task);
+                try
+                {
+                    var c = await task;
+                    OpenTimes(tunnel.Id).Add(Stopwatch.GetElapsedTime(began));
+                    _failedUntil.TryRemove(tunnel.Id, out _);
+                    _slowUntil.TryRemove(tunnel.Id, out _);
+                    // The slow one lost while still opening: later connections start with the winner (as after a
+                    // failure), or every one of them would wait for the race and some would stay on the slow tunnel.
+                    if (outraced is not null && outraced.Id != tunnel.Id && running.Values.Any(v => v.Tunnel.Id == outraced.Id))
+                    {
+                        _slowUntil[outraced.Id] = DateTime.UtcNow + recheck;
+                        Outraced?.Invoke(chain.Name, outraced, tunnel, recheck);
+                    }
+                    return c;
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or TimeoutException)
+                {
+                    _failedUntil[tunnel.Id] = DateTime.UtcNow + recheck;
+                    errors.Add($"{tunnel}: {ex.Message}");
+                }
+            }
+        }
+        finally
+        {
+            timers.Cancel();
+            // The attempt that lost: close its connection once it opens; its failure no longer matters.
+            foreach (var lost in running.Keys)
+                _ = lost.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); else _ = t.Exception; },
+                    TaskScheduler.Default);
+        }
+        if (chain.RedundancyDirectFallback)
+            return await OpenTcpAsync(host, port, DirectConnectTimeout, ct);
+        throw new ProxyException($"All tunnels in chain '{chain.Name}' failed: {string.Join("; ", errors)}");
+    }
+
+    private RecentTimes OpenTimes(int tunnelId) => _openTimes.GetOrAdd(tunnelId, _ => new RecentTimes());
 
     /// <summary>
     /// Replaces an encrypted first hop by the local SOCKS5 endpoint of its running session.

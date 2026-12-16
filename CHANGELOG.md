@@ -27,6 +27,9 @@ are **Unreleased** together with the coming version's section, with the install 
   its address (then goes by name while the lookup finishes), addresses are kept for up to an hour (and between runs),
   an expired one is used at once while it is refreshed, the connection to the DNS server is kept open and reused, and
   one slow lookup no longer makes others fail (#368).
+- A slow tunnel or DNS server no longer holds connections up: when a redundancy chain's tunnel or the public DNS
+  server takes longer than it usually does, Sluice also tries the next one and uses whichever answers first; a
+  chain's tunnel that lost goes last for the chain's recheck time (a minute by default) (#371).
 
 ### Fixed
 

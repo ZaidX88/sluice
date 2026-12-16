@@ -76,8 +76,12 @@ public sealed class EchoServer : LoopbackServer
 
 public sealed class Socks5TestServer(string? user = null, string? pass = null) : LoopbackServer
 {
+    /// <summary>How long it waits before answering a new connection (a slow tunnel).</summary>
+    public TimeSpan Delay { get; set; }
+
     protected override async Task HandleAsync(NetworkStream s, CancellationToken ct)
     {
+        if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
         var head = await Read(s, 2, ct);
         var methods = await Read(s, head[1], ct);
         var wantAuth = user is not null;

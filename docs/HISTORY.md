@@ -512,3 +512,10 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   adapts (4 x recent working checks, 6-30 s); `ReportProblem` takes the target and needs two different ones; replaced
   sessions drain 90 s (`DrainTime`, helpers still excluded from capture); `ResolveServerAsync` keeps the last good
   server address; `MaxAttempts` now gives up only on a refused login (`IsRefusedLogin`), DECISIONS row added.
+- Racing slow opens (2026-12-16, #371): redundancy chains waited the full `RedundancyTimeoutSeconds` (5 s) on a slow
+  first tunnel, and public DNS asked Google only after Cloudflare failed. Both now start the next attempt once the
+  current one is slower than its recent 95th percentile ("hedged requests", Dean and Barroso 2013) and use the first
+  that answers; at most one extra attempt. A chain hop that loses a race goes last for the recheck time: on the local
+  link-emulator bench, without that, the slow first hop was never marked failed and stayed first, so later connections
+  waited for a race and some stayed on it. `RecentTimes`, `TunnelConnector.Raced` / `Outraced`,
+  `TunnelNameResolver.Raced`.

@@ -153,6 +153,85 @@ public class ProxyTests
         Assert.Equal(1, live.Accepted);
     }
 
+    private static (TunnelConnector, Socks5TestServer First, Socks5TestServer Second, List<string> Raced) RaceSetup(
+        Socks5TestServer first, Socks5TestServer second)
+    {
+        var (profile, conn) = Setup(
+            new Tunnel { Id = 1, Type = TunnelType.Socks5, Address = "127.0.0.1", Port = first.Port },
+            new Tunnel { Id = 2, Type = TunnelType.Socks5, Address = "127.0.0.1", Port = second.Port });
+        var chain = new TunnelChain { Id = 300, Name = "failover", Type = ChainType.Redundancy, RedundancyTimeoutSeconds = 5 };
+        chain.Hops.AddRange([new ChainHop { TunnelId = 1 }, new ChainHop { TunnelId = 2 }]);
+        profile.Chains.Add(chain);
+        conn.RaceFallback = TimeSpan.FromMilliseconds(300);
+        var raced = new List<string>();
+        conn.Raced += (_, slow, next, _) => { lock (raced) raced.Add($"{slow.Port}->{next.Port}"); };
+        return (conn, first, second, raced);
+    }
+
+    // #371: a slow first tunnel no longer holds the connection for the chain's whole timeout.
+    [Fact]
+    public async Task RedundancyChain_SlowFirstTunnel_IsBeatenByTheSecond()
+    {
+        await using var echo = new EchoServer();
+        await using var slow = new Socks5TestServer { Delay = TimeSpan.FromSeconds(3) };
+        await using var fast = new Socks5TestServer();
+        var (conn, _, _, raced) = RaceSetup(slow, fast);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        using var c = await conn.ConnectAsync(RuleAction.ViaChain(300), "t", "echo.test", echo.Port);
+        sw.Stop();
+
+        await AssertEchoes(c);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed.TotalSeconds:F1} s");
+        Assert.Equal(1, fast.Accepted);
+        Assert.Equal([$"{slow.Port}->{fast.Port}"], raced);
+
+        // The slow tunnel lost the race, so the next connections start with the fast one: no wait, no new race.
+        sw.Restart();
+        using var c2 = await conn.ConnectAsync(RuleAction.ViaChain(300), "t", "echo.test", echo.Port);
+        sw.Stop();
+        await AssertEchoes(c2);
+        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(500), $"took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal(2, fast.Accepted);
+        Assert.Equal(1, slow.Accepted);
+        Assert.Single(raced);
+    }
+
+    // #371: when the first tunnel answers in its usual time, the second is never opened.
+    [Fact]
+    public async Task RedundancyChain_FastFirstTunnel_NeverTriesTheSecond()
+    {
+        await using var echo = new EchoServer();
+        await using var first = new Socks5TestServer();
+        await using var second = new Socks5TestServer();
+        var (conn, _, _, raced) = RaceSetup(first, second);
+
+        for (var i = 0; i < 8; i++)
+        {
+            using var c = await conn.ConnectAsync(RuleAction.ViaChain(300), "t", "echo.test", echo.Port);
+            await AssertEchoes(c);
+        }
+
+        Assert.Equal(8, first.Accepted);
+        Assert.Equal(0, second.Accepted);
+        Assert.Empty(raced);
+    }
+
+    // #371: the 95th percentile of recent times decides, within its limits; too few times give the fallback.
+    [Fact]
+    public void RecentTimes_HedgeAfter_UsesThe95thPercentile()
+    {
+        var t = new RecentTimes();
+        var min = TimeSpan.FromMilliseconds(100);
+        var max = TimeSpan.FromSeconds(5);
+        Assert.Equal(TimeSpan.FromSeconds(1), t.HedgeAfter(TimeSpan.FromSeconds(1), min, max));
+        for (var i = 1; i <= 20; i++) t.Add(TimeSpan.FromMilliseconds(i * 100));   // 0.1 … 2.0 s
+        Assert.Equal(TimeSpan.FromMilliseconds(1900), t.HedgeAfter(TimeSpan.FromSeconds(1), min, max));
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), t.HedgeAfter(TimeSpan.FromSeconds(1), min, TimeSpan.FromMilliseconds(1500)));
+        for (var i = 0; i < 20; i++) t.Add(TimeSpan.FromMilliseconds(10));          // only the last 20 count
+        Assert.Equal(min, t.HedgeAfter(TimeSpan.FromSeconds(1), min, max));
+    }
+
     [Fact]
     public async Task BlockAction_Throws()
     {

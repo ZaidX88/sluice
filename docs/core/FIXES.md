@@ -58,7 +58,24 @@ Normal, one short line per distinct error, repeats collapsed.
 test target). Through a saturated SSH tunnel opening a new channel takes longer, so two checks failed in a row.
 
 **Fix:** a failed check is ignored while the tunnel delivered data within `TunnelBackends.BusyGrace` (10 s); the relay
-calls `TunnelBackends.NoteData` as data arrives. Live test: `BusyTunnel_FailedCheck_IsNotRestarted`.
+calls `TunnelBackends.NoteData` as data arrives. Live test: `BusyTunnel_FailedCheck_IsNotRestarted`. Widened in #362:
+`BusyGrace` became `StallTime` (60 s), and a working check counts as traffic too (see §3a).
+
+## 3a. Health checks restart a slow but working tunnel on a weak link — fixed (#362)
+
+**Seen:** on a weak mobile link (a phone's hotspot) an SSH tunnel kept disconnecting and reconnecting, up to 50 times
+a day, while an SSH client on the phone, on the same link and server, stayed connected.
+
+**Why:** a check allowed 3 s per test target; one connection that got no answer for 20 s started an urgent check, and
+one failed urgent check with no data in the last 10 s restarted the session, resetting every connection and logging in
+again over the same bad link. During the reconnect the hotspot's DNS often did not answer for the server's name, and
+after 5 failed attempts Sluice gave up.
+
+**Fix:** restart only after `StallTime` (60 s) with nothing through the tunnel; check timeout adapts to the link (up to
+30 s); an urgent check needs two different targets failing; the replaced session drains for 90 s; the server's last good
+address is used when its name cannot be resolved; only a refused login stops the retries. Tests:
+`TunnelHealthTests`, `SlowTunnel_FailedChecks_WithinStallTime_AreNotRestarted`,
+`OneSlowTarget_DoesNotStartAnUrgentCheck_TwoDo`, `ReplacedSession_Drains_ThenCloses`.
 
 ## 4. Browsers' own Secure DNS bypasses Sluice's DNS — owner's decision
 

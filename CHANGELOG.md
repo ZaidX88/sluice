@@ -39,6 +39,10 @@ are **Unreleased** together with the coming version's section, with the install 
   bad one is reported (#228).
 - When the first DNS server answers with a failure (SERVFAIL or REFUSED), Sluice asks the next one instead of
   reporting that the name doesn't exist; a name lookup that times out is reported as a timeout (#233).
+- On a weak or slow connection (a phone's hotspot with poor coverage) a tunnel is no longer restarted again and again
+  while it still works: Sluice waits longer for its checks, restarts a tunnel only after a minute with nothing getting
+  through, lets open connections finish when it does, reuses the server's last known address when the name lookup
+  fails, and keeps retrying instead of giving up (it still stops when the server refuses the login) (#362).
 
 <!-- Add a line under one of these headings; create the heading if it isn't here yet:
 ### Added

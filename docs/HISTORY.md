@@ -506,3 +506,9 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   `NameCachePath`.
 - The desktop app keeps looked-up DNS addresses between runs (2026-12-16, #374): `EngineHost` sets
   `RoutingEngine.NameCachePath` (from #368) the first time capture starts, as the CLI does.
+- Weak-link tunnel restarts (2026-12-16, #362): on a phone's hotspot the owner's SSH tunnel restarted up to 50
+  times a day: one failed urgent check (3 s per target) with no data for 10 s disposed the session. `TunnelBackends`
+  now restarts only after `StallTime` (60 s, replaces `BusyGrace`) with no data and no working check; the check timeout
+  adapts (4 x recent working checks, 6-30 s); `ReportProblem` takes the target and needs two different ones; replaced
+  sessions drain 90 s (`DrainTime`, helpers still excluded from capture); `ResolveServerAsync` keeps the last good
+  server address; `MaxAttempts` now gives up only on a refused login (`IsRefusedLogin`), DECISIONS row added.

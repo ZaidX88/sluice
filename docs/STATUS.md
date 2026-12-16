@@ -90,10 +90,12 @@ UDP of tunneled apps goes through `UdpFlows` (`WinDivertUdp`).
   15–60 ms of CPU per MB.
 
 **Tunnel health checks** (`TunnelBackends`): a connected tunnel is checked every 30 s by opening a test connection
-through it (`ProbeTimeout` 6 s, half per target). Two failed checks in a row (or one after a real connection failed)
-restart it. A failed check is **ignored while the tunnel delivered data in the last 10 s** (`BusyGrace`; the relay calls
-`NoteData`): a tunnel filled by a download can take longer than the check allows to open a new channel, and restarting
-it would reset every connection through it.
+through it (`ProbeTimeout` 6 s, growing to 4 × recent working checks up to 30 s on a slow link, half per target). Two
+failed checks in a row (or one after connections to two different targets failed) restart it, but **only once nothing
+got through it for 60 s** (`StallTime`: no data, no working check; the relay calls `NoteData`): a weak link or a tunnel
+filled by a download can take longer than the check allows to open a new channel, and restarting it would reset every
+connection through it (#362). A replaced session drains for 90 s; a server name that cannot be resolved during a
+reconnect uses its last good address; only a login the server refuses stops the retries.
 
 **Linux** (`src/Sluice.Platform.Linux/Capture/`):
 

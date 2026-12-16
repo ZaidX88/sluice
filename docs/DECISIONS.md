@@ -14,6 +14,7 @@ open an issue).
 | 2026-11-11 | Tunnel lifecycle: on/off switch, idle stop, health checks, retries then give up, notifications on connect/disconnect | Owner's request |
 | 2026-11-13 | Ship on **Linux** too: UI ported to **Avalonia 12**, design kept identical | Cross-platform with minimal code changes |
 | 2026-11-13 | **One branch, separate modules**: `Sluice.Core` shared; `Sluice.Platform.Windows` / `.Linux` behind `IPlatformServices` | Owner's choice over separate branches |
+| 2026-12-11 | Tunnel retries **give up only on a refused login** (wrong password, changed host key); network failures keep being retried while the tunnel is in use. Refines 2026-11-11 | Weak links: giving up left the user without a tunnel until they clicked (#362) |
 | 2026-11-13 | Linux capture with **nftables + NFQUEUE** (per-connection decision on the first SYN, like Windows); Sluice's own traffic excluded by a private group ID; fail-open queue | Same model as Windows; direct traffic never touched |
 | 2026-11-13 | Linux capture **without root** via `setcap` (installer), not a root GUI | Root GUIs lose notifications and Wayland may refuse them |
 | 2026-11-13 | Linux UDP through tunnels deferred (TPROXY); until then UDP of tunneled apps is blocked (replaced on 2026-11-21: UDP goes through tunnels on Linux with tproxy, #60) | Browsers fall back from QUIC to TCP, nothing leaks |

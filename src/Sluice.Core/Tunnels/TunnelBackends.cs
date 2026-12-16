@@ -39,9 +39,13 @@ public sealed record SessionStatus(SessionState State, string? Detail, DateTime 
 /// Lifecycle, run by a monitor loop:
 ///  - sessions start on first use (or when capture starts, for the rules' tunnels) and are reused;
 ///  - connections hold a lease; a session without leases and unused for <see cref="IdleTimeout"/> is stopped;
-///  - a connected session is health-checked every <see cref="HealthInterval"/>; one that dies or fails its checks
-///    is reconnected with growing delays while it is wanted, and after <see cref="MaxAttempts"/> failures in a row
-///    Sluice gives up (state Failed) until the user checks or re-enables the tunnel.
+///  - a connected session is health-checked every <see cref="HealthInterval"/>. One that dies is reconnected at once;
+///    one whose checks fail is restarted only when nothing (no data, no check) got through it for <see cref="StallTime"/>:
+///    on a weak link a slow tunnel still works, and a restart would reset every connection and log in again over
+///    the same bad link (#362). The replaced session keeps serving its open connections for <see cref="DrainTime"/>;
+///  - a session that cannot start is retried with growing delays while it is wanted. A login the server refuses
+///    stops after <see cref="MaxAttempts"/> attempts (state Failed) until the user checks or re-enables the tunnel;
+///    network failures keep being retried at the longest delay.
 /// </summary>
 public sealed class TunnelBackends : IAsyncDisposable
 {
@@ -59,14 +63,29 @@ public sealed class TunnelBackends : IAsyncDisposable
         public DateTime LastUrgentProbe;
         public long LastUseTicks = DateTime.UtcNow.Ticks;
         public long LastDataTicks;
+        /// <summary>Last time a check through the session worked (or it started).</summary>
+        public long LastProbeOkTicks;
+        /// <summary>Average time a working check took (ms; 0 = none yet), for the check's timeout.</summary>
+        public double ProbeAvgMs;
+        /// <summary>Targets of recent connections that got no answer through the tunnel (for urgent checks).</summary>
+        public readonly Dictionary<string, DateTime> ProblemTargets = new(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
-    /// A failed health check is ignored while the tunnel delivered data this recently: a saturated tunnel (a
-    /// download filling it) can take longer than the check allows to open a new channel, yet it is working.
-    /// Restarting it then would reset every connection through it.
+    /// Failed health checks restart a running session only once nothing got through it for this long: no data and no
+    /// working check. A saturated tunnel (a download filling it) or a weak link can take longer than a check allows to
+    /// open a new channel, yet it is working; restarting it would reset every connection through it (#362).
     /// </summary>
-    public TimeSpan BusyGrace { get; set; } = TimeSpan.FromSeconds(10);
+    public TimeSpan StallTime { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>A session replaced after failed checks keeps its open connections this long before it is closed.</summary>
+    public TimeSpan DrainTime { get; set; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// How many different targets must get no answer through a tunnel (within 30 s) before it is checked at once:
+    /// one slow site is not a broken tunnel.
+    /// </summary>
+    public int ProblemTargetsForCheck { get; set; } = 2;
 
     /// <summary>Data arrived through <paramref name="tunnelId"/> (called by the relay; cheap).</summary>
     public void NoteData(int tunnelId)
@@ -74,8 +93,9 @@ public sealed class TunnelBackends : IAsyncDisposable
         if (_health.TryGetValue(tunnelId, out var h)) Interlocked.Exchange(ref h.LastDataTicks, DateTime.UtcNow.Ticks);
     }
 
-    private bool CarriedDataRecently(TunnelHealth h) =>
-        DateTime.UtcNow.Ticks - Interlocked.Read(ref h.LastDataTicks) < BusyGrace.Ticks;
+    /// <summary>How long ago data or a working check last went through the tunnel.</summary>
+    private static TimeSpan Quiet(TunnelHealth h) =>
+        TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Math.Max(Interlocked.Read(ref h.LastDataTicks), Interlocked.Read(ref h.LastProbeOkTicks)));
 
 
     private readonly ConcurrentDictionary<int, IBackendSession> _sessions = new();
@@ -83,6 +103,8 @@ public sealed class TunnelBackends : IAsyncDisposable
     private readonly ConcurrentDictionary<int, SessionStatus> _status = new();
     private readonly ConcurrentDictionary<int, TunnelHealth> _health = new();
     private readonly ConcurrentDictionary<int, Tunnel> _tunnels = new();
+    private readonly ConcurrentDictionary<IBackendSession, (int TunnelId, DateTime Until)> _draining = new();
+    private readonly ConcurrentDictionary<string, IPAddress[]> _lastGoodAddresses = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _monitor;
 
@@ -164,13 +186,26 @@ public sealed class TunnelBackends : IAsyncDisposable
 
     /// <summary>
     /// A connection through <paramref name="tunnelId"/> failed in a way that points at the tunnel (handshake timed
-    /// out, local endpoint gone). Check the tunnel now rather than at the next scheduled check; if that check fails
-    /// too, restart it at once.
+    /// out, local endpoint gone). Check the tunnel now rather than at the next scheduled check. A connection that got
+    /// no answer from <paramref name="target"/> counts only once <see cref="ProblemTargetsForCheck"/> different targets
+    /// did (one slow site is not a broken tunnel); a local endpoint that refuses (<paramref name="target"/> null) counts
+    /// at once. If the check fails and nothing got through for <see cref="StallTime"/>, the session is restarted.
     /// </summary>
-    public void ReportProblem(int tunnelId, string reason)
+    public void ReportProblem(int tunnelId, string reason, string? target = null)
     {
         if (!_tunnels.TryGetValue(tunnelId, out var t) || !_sessions.TryGetValue(tunnelId, out var s)) return;
         var h = HealthOf(tunnelId);
+        if (target is not null)
+        {
+            lock (h.ProblemTargets)
+            {
+                var now = DateTime.UtcNow;
+                foreach (var old in h.ProblemTargets.Where(kv => now - kv.Value > TimeSpan.FromSeconds(30)).Select(kv => kv.Key).ToList())
+                    h.ProblemTargets.Remove(old);
+                h.ProblemTargets[target] = now;
+                if (h.ProblemTargets.Count < ProblemTargetsForCheck) return;
+            }
+        }
         if (DateTime.UtcNow - h.LastUrgentProbe < TimeSpan.FromSeconds(5)) return;   // one check covers a burst
         if (Interlocked.CompareExchange(ref h.Probing, 1, 0) != 0) return;
         h.LastUrgentProbe = DateTime.UtcNow;
@@ -190,8 +225,14 @@ public sealed class TunnelBackends : IAsyncDisposable
     /// <summary>Stop a session nothing has used for this long (Zero = never).</summary>
     public TimeSpan IdleTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>How long one test connection may take before the tunnel counts as not responding.</summary>
+    /// <summary>
+    /// How long a health check may take (half of it per test target) at least. On a slow link it gets longer: four
+    /// times what recent working checks took, up to <see cref="ProbeTimeoutMax"/>.
+    /// </summary>
     public TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(6);
+
+    /// <summary>The longest a health check may take however slow the link is.</summary>
+    public TimeSpan ProbeTimeoutMax { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>How often a connected session is checked by opening a test connection through it (Zero = never).</summary>
     public TimeSpan HealthInterval { get; set; } = TimeSpan.FromSeconds(30);
@@ -206,7 +247,11 @@ public sealed class TunnelBackends : IAsyncDisposable
     public TimeSpan[] Backoff { get; set; } =
         [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(2)];
 
-    /// <summary>Failed connection attempts in a row before giving up.</summary>
+    /// <summary>
+    /// Failed connection attempts in a row before giving up when the server refuses the login (wrong password, changed
+    /// host key: retrying would not help and could lock the account). Network failures are retried after this too, at
+    /// the longest <see cref="Backoff"/> delay, while the tunnel is wanted.
+    /// </summary>
     public int MaxAttempts { get; set; } = 5;
 
     /// <summary>Raised whenever a tunnel's session state changes (tunnel, new status).</summary>
@@ -241,7 +286,8 @@ public sealed class TunnelBackends : IAsyncDisposable
     /// go direct, or they would be captured and sent back into the tunnel (an infinite loop).
     /// </summary>
     public bool IsHelperProcess(int pid) =>
-        pid != 0 && (SingBoxSession.RunningHelpers.ContainsKey(pid) || _sessions.Values.Any(s => s.ProcessId == pid));
+        pid != 0 && (SingBoxSession.RunningHelpers.ContainsKey(pid) || _sessions.Values.Any(s => s.ProcessId == pid) ||
+                     _draining.Keys.Any(s => s.ProcessId == pid));
 
     // ------------------------------------------------------------------ use
 
@@ -320,10 +366,12 @@ public sealed class TunnelBackends : IAsyncDisposable
             Log($"{t.Type.DisplayName()} {t}: starting session" + (attempt > 1 ? $" (attempt {attempt} of {MaxAttempts})" : ""));
             SetStatus(t, SessionState.Connecting, attempt > 1 ? $"attempt {attempt} of {MaxAttempts}" : null);
             IBackendSession session;
+            var verify = new System.Diagnostics.Stopwatch();
             try
             {
                 session = await StartSessionAsync(t, fp, ct);
-                if (VerifyOnStart && !await ProbeSessionAsync(t, session, ct))
+                verify.Restart();
+                if (VerifyOnStart && !await ProbeSessionAsync(t, session, ct, ProbeTimeoutMax))
                 {
                     await session.DisposeAsync();
                     throw new ProxyException("the tunnel started but no test connection through it worked");
@@ -344,6 +392,9 @@ public sealed class TunnelBackends : IAsyncDisposable
             h.PendingReconnect = false;
             h.ProbeFailures = 0;
             h.LastProbe = DateTime.UtcNow;
+            Interlocked.Exchange(ref h.LastProbeOkTicks, DateTime.UtcNow.Ticks);
+            h.ProbeAvgMs = VerifyOnStart ? verify.Elapsed.TotalMilliseconds : 0;
+            lock (h.ProblemTargets) h.ProblemTargets.Clear();
             SetStatus(t, SessionState.Connected, $"local SOCKS {session.SocksEndPoint}");
             return session.SocksEndPoint!;
         }
@@ -358,7 +409,7 @@ public sealed class TunnelBackends : IAsyncDisposable
         h.Failures++;
         h.LastError = error;
         Log($"{t.Type.DisplayName()} {t}: could not connect: {error}");
-        if (h.Failures >= MaxAttempts)
+        if (h.Failures >= MaxAttempts && IsRefusedLogin(error))
         {
             h.GivenUp = true;
             h.PendingReconnect = false;
@@ -369,8 +420,16 @@ public sealed class TunnelBackends : IAsyncDisposable
         var delay = Backoff[Math.Min(h.Failures - 1, Backoff.Length - 1)];
         h.NextAttempt = DateTime.UtcNow + delay;
         h.PendingReconnect = true;
-        SetStatus(t, SessionState.Reconnecting, $"attempt {h.Failures} of {MaxAttempts} failed: {error}; next in {delay.TotalSeconds:F0} s");
+        SetStatus(t, SessionState.Reconnecting, h.Failures < MaxAttempts
+            ? $"attempt {h.Failures} of {MaxAttempts} failed: {error}; next in {delay.TotalSeconds:F0} s"
+            : $"attempt {h.Failures} failed: {error}; keeps trying every {delay.TotalSeconds:F0} s while in use");
     }
+
+    /// <summary>The server answered and refused the login: trying again would not help (and could lock the account).</summary>
+    internal static bool IsRefusedLogin(string error) =>
+        error.Contains("authentication failed", StringComparison.OrdinalIgnoreCase) ||
+        error.Contains("unable to authenticate", StringComparison.OrdinalIgnoreCase) ||
+        error.Contains("host key changed", StringComparison.OrdinalIgnoreCase);
 
     // ------------------------------------------------------------------ monitor
 
@@ -396,6 +455,8 @@ public sealed class TunnelBackends : IAsyncDisposable
     internal async Task MonitorOnceAsync()
     {
         var now = DateTime.UtcNow;
+        foreach (var (old, d) in _draining)
+            if ((now >= d.Until || !old.IsAlive) && _draining.TryRemove(old, out _)) await old.DisposeAsync();
         foreach (var (id, t) in _tunnels)
         {
             var h = HealthOf(id);
@@ -465,32 +526,44 @@ public sealed class TunnelBackends : IAsyncDisposable
     {
         try
         {
-            if (await ProbeSessionAsync(t, s, _cts.Token, ProbeTimeout))
+            var timeout = ProbeTimeoutFor(h.ProbeAvgMs, ProbeTimeout, ProbeTimeoutMax);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            if (await ProbeSessionAsync(t, s, _cts.Token, timeout))
             {
+                var ms = watch.Elapsed.TotalMilliseconds;
+                h.ProbeAvgMs = h.ProbeAvgMs <= 0 ? ms : 0.7 * h.ProbeAvgMs + 0.3 * ms;
+                Interlocked.Exchange(ref h.LastProbeOkTicks, DateTime.UtcNow.Ticks);
                 h.ProbeFailures = 0;
+                lock (h.ProblemTargets) h.ProblemTargets.Clear();
                 if (GetStatus(t.Id).State == SessionState.NotResponding && _sessions.TryGetValue(t.Id, out var cur) && cur == s)
                     SetStatus(t, SessionState.Connected, $"responding again; local SOCKS {s.SocksEndPoint}");
                 return;
             }
-            if (CarriedDataRecently(h))
-            {
-                h.ProbeFailures = 0;
-                Log($"{t.Type.DisplayName()} {t}: health check timed out, but the tunnel is still delivering data (busy); keeping it");
-                return;
-            }
             h.ProbeFailures++;
-            Log($"{t.Type.DisplayName()} {t}: health check failed ({h.ProbeFailures} in a row)");
-            // A failure seen by a real connection plus a failed check is enough. A scheduled check gets a second
-            // chance a few seconds later: one lost packet should not tear down a working tunnel.
-            if (!urgent && h.ProbeFailures < 2)
+            var quiet = Quiet(h);
+            // Restart only a tunnel nothing got through for a while: data or a working check within StallTime means it
+            // works, only slowly (a weak link, or a download filling it). A failure seen by a real connection plus a
+            // failed check is enough evidence; a scheduled check also needs a second failure a few seconds later.
+            if (quiet < StallTime || (!urgent && h.ProbeFailures < 2))
             {
-                SetStatus(t, SessionState.NotResponding, "health check failed; checking again");
+                var busy = Interlocked.Read(ref h.LastDataTicks) > DateTime.UtcNow.Ticks - TimeSpan.FromSeconds(10).Ticks;
+                if (busy)
+                    Log($"{t.Type.DisplayName()} {t}: health check timed out ({timeout.TotalSeconds:F0} s), but the tunnel is still delivering data (busy); keeping it");
+                else
+                {
+                    Log($"{t.Type.DisplayName()} {t}: health check failed ({h.ProbeFailures} in a row, {timeout.TotalSeconds:F0} s); " +
+                        $"last traffic {quiet.TotalSeconds:F0} s ago, restart after {StallTime.TotalSeconds:F0} s without any");
+                    SetStatus(t, SessionState.NotResponding, "health check failed; checking again");
+                }
                 h.LastProbe = DateTime.UtcNow - HealthInterval + TimeSpan.FromSeconds(5);
                 return;
             }
+            Log($"{t.Type.DisplayName()} {t}: health check failed ({h.ProbeFailures} in a row), nothing through it for {quiet.TotalSeconds:F0} s");
             if (_sessions.TryRemove(new KeyValuePair<int, IBackendSession>(t.Id, s)))
             {
-                await s.DisposeAsync();
+                // Connections still open through it may yet work: let them finish while a new session starts.
+                if (DrainTime > TimeSpan.Zero && s.IsAlive) _draining[s] = (t.Id, DateTime.UtcNow + DrainTime);
+                else await s.DisposeAsync();
                 h.ProbeFailures = 0;
                 h.PendingReconnect = true;
                 h.NextAttempt = DateTime.UtcNow;
@@ -503,6 +576,14 @@ public sealed class TunnelBackends : IAsyncDisposable
         {
             Interlocked.Exchange(ref h.Probing, 0);
         }
+    }
+
+    /// <summary>The whole check's timeout: <see cref="ProbeTimeout"/> at least, more on a slow link (see there).</summary>
+    internal static TimeSpan ProbeTimeoutFor(double avgOkMs, TimeSpan min, TimeSpan max)
+    {
+        var adaptive = TimeSpan.FromMilliseconds(avgOkMs * 4 * 2);   // 4x a working check per target, half each
+        if (max < min) max = min;
+        return adaptive < min ? min : adaptive > max ? max : adaptive;
     }
 
     /// <summary>
@@ -542,8 +623,31 @@ public sealed class TunnelBackends : IAsyncDisposable
 
     // ------------------------------------------------------------------ start
 
+    /// <summary>
+    /// Resolves tunnel server names with <see cref="Resolver"/> (or the system's), remembering the answer: when a lookup
+    /// fails later (a weak link's DNS server often does not answer during a reconnect), the last good addresses are
+    /// used instead of failing the attempt.
+    /// </summary>
+    internal async Task<IPAddress[]> ResolveServerAsync(string host, CancellationToken ct)
+    {
+        if (IPAddress.TryParse(host, out var ip)) return [ip];
+        try
+        {
+            var addrs = Resolver is { } r ? await r(host, ct) : await System.Net.Dns.GetHostAddressesAsync(host, ct);
+            if (addrs.Length > 0) _lastGoodAddresses[host] = addrs;
+            else if (_lastGoodAddresses.TryGetValue(host, out var known)) return known;
+            return addrs;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && _lastGoodAddresses.TryGetValue(host, out var known))
+        {
+            Log($"Tunnel server {host}: name lookup failed ({ex.Message}); using its last known address");
+            return known;
+        }
+    }
+
     private async Task<IBackendSession> StartSessionAsync(Tunnel t, string fp, CancellationToken ct)
     {
+        TunnelTransport.Resolver Resolver = ResolveServerAsync;
         if (t.Type != TunnelType.Ssh) return await StartAsync(new SingBoxSession(t, fp, SingBoxPath, Resolver, Log), ct);
 
         var choice = SshClientOf(t);
@@ -613,6 +717,11 @@ public sealed class TunnelBackends : IAsyncDisposable
             if (current.TryGetValue(id, out var t) && t.Enabled && Fingerprint(t) == s.Fingerprint) continue;
             if (_sessions.TryRemove(new KeyValuePair<int, IBackendSession>(id, s))) await s.DisposeAsync();
         }
+        foreach (var (old, d) in _draining)
+        {
+            if (current.TryGetValue(d.TunnelId, out var t) && t.Enabled && Fingerprint(t) == old.Fingerprint) continue;
+            if (_draining.TryRemove(old, out _)) await old.DisposeAsync();
+        }
     }
 
     /// <summary>Identity of a tunnel's connection settings (the learned host key does not count).</summary>
@@ -635,5 +744,7 @@ public sealed class TunnelBackends : IAsyncDisposable
         try { await _monitor; } catch { /* stopping */ }
         foreach (var s in _sessions.Values) await s.DisposeAsync();
         _sessions.Clear();
+        foreach (var s in _draining.Keys) await s.DisposeAsync();
+        _draining.Clear();
     }
 }

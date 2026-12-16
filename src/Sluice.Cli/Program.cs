@@ -144,6 +144,7 @@ static async Task<int> RunEngineAsync(string[] args)
         {
             interceptor.Start();
             engine.Placeholders = interceptor.FakeIps;   // SOCKS5 clients that resolve names themselves get placeholders (#225)
+            engine.NameCachePath = Sluice.Core.Dns.TunnelNameResolver.DefaultStatePath;   // looked-up names kept between runs (#368)
             engine.WarmUpTunnels();
         }
         catch (Exception ex)

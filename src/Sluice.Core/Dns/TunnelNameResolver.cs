@@ -3,58 +3,79 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Text.Json;
 
 namespace Sluice.Core.Dns;
 
 /// <summary>
-/// Looks up names for tunnelled connections with a DNS-over-HTTPS server (RFC 8484), asked through the connection's
+/// Looks up names for tunnelled connections with DNS-over-HTTPS servers (RFC 8484), asked through the connection's
 /// own tunnel or chain, so the tunnel gets an address instead of a name its server may not be able to resolve (#363).
-/// A name the server doesn't know (NXDOMAIN, no A record), an error or a timeout gives null: the caller then sends
-/// the name as before, so names only the tunnel server's network knows keep working.
+/// A name the servers don't know (NXDOMAIN, no A record), an error or a timeout gives null: the caller then sends the
+/// name as before, so names only the tunnel server's network knows keep working.
+/// Built for slow links (#368): connections are kept (HTTP/2 when offered, so lookups share one), answers are kept for
+/// their TTL and an expired one is used at once while it is refreshed, a caller waits only so long, and one failed
+/// lookup never cancels another.
 /// </summary>
 public sealed class TunnelNameResolver : IDisposable
 {
     /// <summary>Opens a TCP connection to host:port through one route (tunnel or chain).</summary>
     public delegate Task<Stream> Opener(string host, int port, CancellationToken ct);
 
-    private readonly ConcurrentDictionary<(string Url, string Name), (IPAddress? Addr, DateTime Until)> _cache = new();
+    private sealed record Entry(IPAddress? Addr, DateTime Until, DateTime StaleUntil);
+
+    private readonly ConcurrentDictionary<(string Url, string Name), Entry> _cache = new();
     private readonly ConcurrentDictionary<(string Url, string Name, string Route), Lazy<Task<Outcome>>> _inFlight = new();
-
-    /// <summary>What one resolver said: <see cref="Answered"/> false = it failed or was skipped (try the next one).</summary>
-    private readonly record struct Outcome(bool Answered, IPAddress? Addr);
     private readonly ConcurrentDictionary<(string Url, string Route), HttpClient> _clients = new();
+    private readonly ConcurrentDictionary<(string Url, string Route), (DateTime Until, bool TimedOut)> _failedUntil = new();
+    private int _dirty;
+    private volatile bool _disposed;
 
-    /// <summary>Longest wait for one resolver's answer; past it the next resolver is asked, or the name is sent as is.</summary>
+    /// <summary>What one server said: <see cref="Answered"/> false = it failed or is being skipped;
+    /// <see cref="TimedOut"/> = it didn't answer in time (the route is slow, so the next server isn't asked).</summary>
+    private readonly record struct Outcome(bool Answered, IPAddress? Addr, bool TimedOut = false);
+
+    /// <summary>Longest wait for one server's answer; past it the name is sent as is (the next server isn't asked).</summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);   // a TLS handshake through a slow SSH link needs it
 
-    /// <summary>The longest an answer is cached; a shorter TTL in the answer wins.</summary>
-    public TimeSpan CacheTime { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>The longest an answer is used as fresh; a shorter TTL in the answer wins.</summary>
+    public TimeSpan CacheTime { get; set; } = TimeSpan.FromHours(1);
 
-    /// <summary>How long "not found" is remembered, so internal names don't wait for the resolver each time.</summary>
-    public TimeSpan NotFoundCacheTime { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>How long past its expiry an address is still used at once while a fresh one is asked for.</summary>
+    public TimeSpan StaleTime { get; set; } = TimeSpan.FromDays(1);
 
-    /// <summary>Most names kept; past it, the cache is cleared of expired entries, then emptied.</summary>
-    public int MaxCacheEntries { get; set; } = 1000;
+    /// <summary>How long "not found" is remembered, so internal names go to the tunnel at once.</summary>
+    public TimeSpan NotFoundCacheTime { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Most names kept; past it, expired entries go first, then the whole cache.</summary>
+    public int MaxCacheEntries { get; set; } = 5000;
+
+    /// <summary>How long a kept connection may sit unused before it is closed.</summary>
+    public TimeSpan ConnectionIdleTime { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>Certificate check; null = the system's. Only tests replace it.</summary>
     internal RemoteCertificateValidationCallback? CertificateCheck { get; set; }
 
-    /// <summary>How long a resolver that failed through a route is skipped for that route (names go by name meanwhile).</summary>
+    /// <summary>How long a server that failed through a route is skipped for that route (names go by name meanwhile).</summary>
     public TimeSpan FailedSkipTime { get; set; } = TimeSpan.FromSeconds(15);   // short: one slow moment shouldn't turn it off for long
 
-    private readonly ConcurrentDictionary<(string Url, string Route), DateTime> _failedUntil = new();
-
-    /// <summary>A name looked up: the name, the resolver URL, the address (null = the resolver doesn't know it).</summary>
+    /// <summary>A name looked up: the name, the server URL, the address (null = the server doesn't know it).</summary>
     public event Action<string, string, IPAddress?>? Resolved;
 
-    /// <summary>A resolver failed through a route (resolver URL, route, error); it is skipped there for <see cref="FailedSkipTime"/>.</summary>
+    /// <summary>A server failed through a route (URL, route, error); it is skipped there for <see cref="FailedSkipTime"/>.
+    /// Raised once per failure, not for each lookup skipped meanwhile.</summary>
     public event Action<string, string, string>? Failed;
 
     public int CacheCount => _cache.Count;
 
+    /// <summary>True when answers were added since the last <see cref="Save"/> or <see cref="Load"/>.</summary>
+    public bool IsDirty => Volatile.Read(ref _dirty) != 0;
+
+    /// <summary>Where a host keeps the cache between runs: next to <see cref="FakeIpPool.DefaultStatePath"/>.</summary>
+    public static string DefaultStatePath => Path.Combine(Path.GetDirectoryName(FakeIpPool.DefaultStatePath)!, "dns-cache.json");
+
     /// <summary>
     /// The address <paramref name="url"/> gives for <paramref name="name"/>, asked through the route
-    /// <paramref name="routeKey"/> (connections are reused per route), or null when the name should be sent as is.
+    /// <paramref name="routeKey"/> (connections are kept per route), or null when the name should be sent as is.
     /// Never throws, except when <paramref name="ct"/> is cancelled.
     /// </summary>
     public Task<IPAddress?> ResolveAsync(string name, string url, string routeKey, Opener open, CancellationToken ct) =>
@@ -62,32 +83,68 @@ public sealed class TunnelNameResolver : IDisposable
 
     /// <summary>
     /// Asks <paramref name="urls"/> in order: the first that answers decides (an address, or "not found" = null, which
-    /// sends the name as is); one that fails or is being skipped passes the name to the next. None answering = null.
+    /// sends the name as is). One that fails fast passes the name to the next; one that times out ends it (the route
+    /// is slow; the next server would be too). None answering = null.
     /// </summary>
-    public async Task<IPAddress?> ResolveAsync(string name, IReadOnlyList<string> urls, string routeKey, Opener open,
-        CancellationToken ct)
+    public Task<IPAddress?> ResolveAsync(string name, IReadOnlyList<string> urls, string routeKey, Opener open,
+        CancellationToken ct) => ChainAsync(name.TrimEnd('.'), urls, routeKey, open).WaitAsync(ct);
+
+    /// <summary>
+    /// As <see cref="ResolveAsync(string, IReadOnlyList{string}, string, Opener, CancellationToken)"/>, but waits at
+    /// most <paramref name="wait"/>: past it, gives no address and the lookup still running (<c>Pending</c>), which
+    /// finishes in the background and fills the cache, so the caller can send the name now and use the answer later.
+    /// </summary>
+    public async Task<(IPAddress? Addr, Task<IPAddress?>? Pending)> ResolveWithinAsync(string name,
+        IReadOnlyList<string> urls, string routeKey, Opener open, TimeSpan wait, CancellationToken ct)
     {
-        name = name.TrimEnd('.');
+        var chain = ChainAsync(name.TrimEnd('.'), urls, routeKey, open);
+        if (chain.IsCompleted) return (chain.Result, null);
+        var first = await Task.WhenAny(chain, Task.Delay(wait, ct));
+        ct.ThrowIfCancellationRequested();
+        return first == chain ? (chain.Result, null) : (null, chain);
+    }
+
+    private async Task<IPAddress?> ChainAsync(string name, IReadOnlyList<string> urls, string routeKey, Opener open)
+    {
         if (name.Length == 0 || IPAddress.TryParse(name, out _)) return null;
         foreach (var url in urls)
         {
-            var outcome = await AskAsync(name, url, routeKey, open, ct);
+            var outcome = await AskAsync(name, url, routeKey, open);
             if (outcome.Answered) return outcome.Addr;
+            if (outcome.TimedOut) return null;
         }
         return null;
     }
 
-    private async Task<Outcome> AskAsync(string name, string url, string routeKey, Opener open, CancellationToken ct)
+    private Task<Outcome> AskAsync(string name, string url, string routeKey, Opener open)
     {
         var now = DateTime.UtcNow;
-        if (_cache.TryGetValue((url, name), out var c) && c.Until > now) return new(true, c.Addr);
-        if (_failedUntil.TryGetValue((url, routeKey), out var until) && until > now) return new(false, null);
-
-        // One lookup per name and route at a time; the others wait for its answer.
-        var key = (url, name, routeKey);
-        var lazy = _inFlight.GetOrAdd(key, _ => new Lazy<Task<Outcome>>(() => LookupAsync(name, url, routeKey, open)));
-        return await lazy.Value.WaitAsync(ct);
+        if (_cache.TryGetValue((url, name), out var c))
+        {
+            if (c.Until > now) return Task.FromResult(new Outcome(true, c.Addr));
+            if (c.Addr is not null && c.StaleUntil > now)
+            {
+                // Expired but recent: use it now, refresh it in the background (unless the server is being skipped).
+                if (!IsSkipped(url, routeKey, now, out _)) _ = Start(name, url, routeKey, open);
+                return Task.FromResult(new Outcome(true, c.Addr));
+            }
+        }
+        if (IsSkipped(url, routeKey, now, out var timedOut)) return Task.FromResult(new Outcome(false, null, timedOut));
+        return Start(name, url, routeKey, open);
     }
+
+    private bool IsSkipped(string url, string routeKey, DateTime now, out bool timedOut)
+    {
+        timedOut = false;
+        if (!_failedUntil.TryGetValue((url, routeKey), out var f) || f.Until <= now) return false;
+        timedOut = f.TimedOut;
+        return true;
+    }
+
+    /// <summary>One lookup per name, server and route at a time; the others wait for its answer.</summary>
+    private Task<Outcome> Start(string name, string url, string routeKey, Opener open) =>
+        _inFlight.GetOrAdd((url, name, routeKey),
+            _ => new Lazy<Task<Outcome>>(() => LookupAsync(name, url, routeKey, open))).Value;
 
     private async Task<Outcome> LookupAsync(string name, string url, string routeKey, Opener open)
     {
@@ -95,39 +152,41 @@ public sealed class TunnelNameResolver : IDisposable
         string? error = null;
         IPAddress? addr = null;
         var answered = false;
-        // A pooled connection may have died with its tunnel session: one retry on a new connection.
         await Task.Yield();   // run the lookup apart from the caller that started it
-        for (var attempt = 0; attempt < 2 && !answered; attempt++)
+        // A kept connection may have died with its tunnel session: one more try (the pool opens a new one).
+        for (var attempt = 0; attempt < 2 && !answered && !cts.IsCancellationRequested; attempt++)
         {
             try
             {
                 var (found, ttl) = await QueryAsync(name, url, routeKey, open, cts.Token);
                 answered = true;
                 addr = found;
-                // A name the server doesn't know (or has no IPv4 address for) is remembered too, so it isn't asked
-                // again for every connection.
-                var life = found is null ? NotFoundCacheTime : TimeSpan.FromSeconds(Math.Min(ttl, CacheTime.TotalSeconds));
-                if (life > TimeSpan.Zero) Remember(url, name, found, life);
+                if (found is null) Remember(url, name, null, NotFoundCacheTime, TimeSpan.Zero);
+                else Remember(url, name, found, TimeSpan.FromSeconds(Math.Min(ttl, CacheTime.TotalSeconds)), StaleTime);
             }
             catch (Exception ex)
             {
-                DropClient(url, routeKey);
                 error = cts.IsCancellationRequested ? $"no answer within {Timeout.TotalSeconds:0} s" : Describe(ex);
-                if (cts.IsCancellationRequested) break;
             }
         }
+        var timedOut = !answered && cts.IsCancellationRequested;
+        // A connection that gave no answer may be stuck: new lookups get a new one. It is closed only later, so the
+        // other lookups on it (HTTP/2) end by themselves instead of being cancelled (#368).
+        if (timedOut) RetireClient(url, routeKey);
         _inFlight.TryRemove((url, name, routeKey), out _);
         try
         {
             if (answered) Resolved?.Invoke(name, url, addr);
-            else
+            else if (!_disposed)   // closing down: the tunnels went first, nothing failed
             {
-                _failedUntil[(url, routeKey)] = DateTime.UtcNow + FailedSkipTime;
-                Failed?.Invoke(url, routeKey, error ?? "failed");
+                var now = DateTime.UtcNow;
+                var already = IsSkipped(url, routeKey, now, out _);
+                _failedUntil[(url, routeKey)] = (now + FailedSkipTime, timedOut);
+                if (!already) Failed?.Invoke(url, routeKey, error ?? "failed");
             }
         }
         catch { /* logging only */ }
-        return new(answered, addr);
+        return new(answered, addr, timedOut);
     }
 
     private static string Describe(Exception ex)
@@ -145,13 +204,18 @@ public sealed class TunnelNameResolver : IDisposable
         var client = _clients.GetOrAdd((url, routeKey), _ => CreateClient(open));
         using var body = new ByteArrayContent(query);
         body.Headers.ContentType = new MediaTypeHeaderValue("application/dns-message");
-        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = body };
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = body,
+            Version = HttpVersion.Version20,                       // one connection for many lookups, when offered
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-message"));
         using var response = await client.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
         var addrs = DnsMessage.ParseAddresses(bytes, out _, out var rcode, out var ttl);
-        // NXDOMAIN or no IPv4 address: the name goes to the tunnel as is. Any other error code is a resolver failure.
+        // NXDOMAIN or no IPv4 address: the name goes to the tunnel as is. Any other error code is a server failure.
         if (rcode is not (0 or 3)) throw new IOException($"DNS error code {rcode}");
         return (addrs.FirstOrDefault(DnsMessage.IsIPv4), ttl);
     }
@@ -161,8 +225,11 @@ public sealed class TunnelNameResolver : IDisposable
         var handler = new SocketsHttpHandler
         {
             ConnectCallback = async (ctx, token) => await open(ctx.DnsEndPoint.Host, ctx.DnsEndPoint.Port, token),
-            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(20),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = ConnectionIdleTime,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(30),
+            KeepAlivePingDelay = TimeSpan.FromSeconds(60),        // HTTP/2: notice a dead connection
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(20),
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
             UseProxy = false,
             AllowAutoRedirect = false,
             UseCookies = false,
@@ -172,31 +239,96 @@ public sealed class TunnelNameResolver : IDisposable
         return new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     }
 
-    private void DropClient(string url, string routeKey)
+    /// <summary>
+    /// Opens a route's connection to the first server ahead of use (a tunnel just connected), so the first lookup
+    /// doesn't pay for the channel and the TLS handshake. Fire and forget; failures are ignored.
+    /// </summary>
+    public void WarmUp(IReadOnlyList<string> urls, string routeKey, Opener open)
     {
-        if (_clients.TryRemove((url, routeKey), out var client)) client.Dispose();
+        if (urls.Count == 0 || _clients.ContainsKey((urls[0], routeKey))) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(Timeout);
+                await QueryAsync("example.com", urls[0], routeKey, open, cts.Token);
+            }
+            catch { /* only a warm-up */ }
+        });
     }
 
-    private void Remember(string url, string name, IPAddress? addr, TimeSpan life)
+    private void RetireClient(string url, string routeKey)
     {
+        if (!_clients.TryRemove((url, routeKey), out var client)) return;
+        _ = Task.Delay(Timeout + TimeSpan.FromSeconds(5)).ContinueWith(_ => client.Dispose(), TaskScheduler.Default);
+    }
+
+    private void Remember(string url, string name, IPAddress? addr, TimeSpan life, TimeSpan stale)
+    {
+        if (life <= TimeSpan.Zero && addr is null) return;
         if (_cache.Count >= MaxCacheEntries)
         {
             var now = DateTime.UtcNow;
-            foreach (var kv in _cache) if (kv.Value.Until <= now) _cache.TryRemove(kv.Key, out _);
+            foreach (var kv in _cache) if (kv.Value.StaleUntil <= now && kv.Value.Until <= now) _cache.TryRemove(kv.Key, out _);
             if (_cache.Count >= MaxCacheEntries) _cache.Clear();
         }
-        _cache[(url, name)] = (addr, DateTime.UtcNow + life);
+        var at = DateTime.UtcNow;
+        _cache[(url, name)] = new Entry(addr, at + life, at + life + stale);
+        if (addr is not null) Volatile.Write(ref _dirty, 1);
     }
 
-    /// <summary>Close pooled connections and forget failures (the profile's tunnels changed); answers stay cached.</summary>
+    private sealed record SavedEntry(string Url, string Name, string Addr, DateTime Until, DateTime StaleUntil);
+
+    /// <summary>Writes the addresses still usable (fresh or stale) atomically; "not found" isn't kept.</summary>
+    public void Save(string path)
+    {
+        var now = DateTime.UtcNow;
+        var list = _cache.Where(kv => kv.Value.Addr is not null && kv.Value.StaleUntil > now)
+            .Select(kv => new SavedEntry(kv.Key.Url, kv.Key.Name, kv.Value.Addr!.ToString(), kv.Value.Until, kv.Value.StaleUntil))
+            .ToList();
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(list));
+        File.Move(tmp, path, overwrite: true);
+        Volatile.Write(ref _dirty, 0);
+    }
+
+    /// <summary>Reads a saved cache; a missing or damaged file is ignored. Returns the entries read.</summary>
+    public int Load(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return 0;
+            var list = JsonSerializer.Deserialize<List<SavedEntry>>(File.ReadAllText(path)) ?? [];
+            var now = DateTime.UtcNow;
+            var n = 0;
+            foreach (var e in list)
+            {
+                if (e is null || e.StaleUntil <= now || string.IsNullOrEmpty(e.Name) || string.IsNullOrEmpty(e.Url)
+                    || !IPAddress.TryParse(e.Addr, out var ip)) continue;
+                _cache[(e.Url, e.Name)] = new Entry(ip, e.Until, e.StaleUntil);
+                n++;
+            }
+            Volatile.Write(ref _dirty, 0);
+            return n;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Close kept connections and forget failures (the profile's tunnels changed); answers stay cached.</summary>
     public void ResetConnections()
     {
-        foreach (var key in _clients.Keys) DropClient(key.Url, key.Route);
+        foreach (var key in _clients.Keys)
+            if (_clients.TryRemove(key, out var client)) client.Dispose();
         _failedUntil.Clear();
     }
 
     public void Dispose()
     {
+        _disposed = true;
         ResetConnections();
         _cache.Clear();
     }

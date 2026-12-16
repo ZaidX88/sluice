@@ -295,6 +295,145 @@ public class TunnelNameResolverTests
         Assert.Equal($"echo.test:{echo.Port}", upstream.LastTarget);
         Assert.Equal(0, doh.Queries);
     }
+
+    // #368: a server that times out means the route is slow; asking the next one would only double the wait.
+    [Fact]
+    public async Task Timeout_ends_the_chain()
+    {
+        await using var slow = new DohTestServer { Delay = TimeSpan.FromSeconds(10) };
+        await using var second = new DohTestServer { ["public.example"] = IPAddress.Parse("203.0.113.7") };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll, Timeout = TimeSpan.FromMilliseconds(500) };
+        TunnelNameResolver.Opener open = async (host, _, ct) =>
+        {
+            var c = new TcpClient();
+            await c.ConnectAsync(IPAddress.Loopback, host == "first.test" ? slow.Port : second.Port, ct);
+            return c.GetStream();
+        };
+
+        Assert.Null(await r.ResolveAsync("public.example", ["https://first.test/dns-query", "https://second.test/dns-query"],
+            "route", open, CancellationToken.None));
+        Assert.Equal(0, second.Queries);
+    }
+
+    // #368: one lookup timing out used to close the shared connection and cancel every other lookup on it.
+    [Fact]
+    public async Task One_timeout_does_not_cancel_other_lookups()
+    {
+        await using var doh = new DohTestServer { ["slow.example"] = IPAddress.Parse("203.0.113.1"), ["fast.example"] = IPAddress.Parse("203.0.113.2") };
+        doh.Delays["slow.example"] = TimeSpan.FromSeconds(10);
+        doh.Delays["fast.example"] = TimeSpan.FromSeconds(1.5);
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll, Timeout = TimeSpan.FromSeconds(2) };
+
+        var slow = r.ResolveAsync("slow.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        var fast = r.ResolveAsync("fast.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+
+        Assert.Null(await slow);                                   // timed out at 2 s
+        Assert.Equal(IPAddress.Parse("203.0.113.2"), await fast);  // answered at 2.5 s, still within its own time
+    }
+
+    [Fact]
+    public async Task Expired_answer_is_used_at_once_and_refreshed()
+    {
+        await using var doh = new DohTestServer { Ttl = 0, ["public.example"] = IPAddress.Parse("203.0.113.1") };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+
+        Assert.Equal(IPAddress.Parse("203.0.113.1"), await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        doh["public.example"] = IPAddress.Parse("203.0.113.2");
+        doh.Delay = TimeSpan.FromSeconds(1);   // a slow refresh must not hold the caller up
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(IPAddress.Parse("203.0.113.1"), await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(500), $"took {watch.Elapsed}");
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        IPAddress? now = null;
+        while (DateTime.UtcNow < deadline)
+        {
+            now = await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+            if (now!.Equals(IPAddress.Parse("203.0.113.2"))) break;
+            await Task.Delay(100);
+        }
+        Assert.Equal(IPAddress.Parse("203.0.113.2"), now);
+    }
+
+    [Fact]
+    public async Task Slow_lookup_is_left_running_past_the_wait()
+    {
+        await using var doh = new DohTestServer { Delay = TimeSpan.FromSeconds(1), ["public.example"] = IPAddress.Parse("203.0.113.7") };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+
+        var (addr, pending) = await r.ResolveWithinAsync("public.example", [doh.Url], "route", ToServer(doh),
+            TimeSpan.FromMilliseconds(100), CancellationToken.None);
+
+        Assert.Null(addr);
+        Assert.NotNull(pending);
+        Assert.Equal(IPAddress.Parse("203.0.113.7"), await pending!.WaitAsync(TimeSpan.FromSeconds(10)));
+        var (cached, none) = await r.ResolveWithinAsync("public.example", [doh.Url], "route", ToServer(doh),
+            TimeSpan.FromMilliseconds(100), CancellationToken.None);
+        Assert.Equal(IPAddress.Parse("203.0.113.7"), cached);
+        Assert.Null(none);
+        Assert.Equal(1, doh.Queries);
+    }
+
+    [Fact]
+    public async Task Answers_are_kept_between_runs()
+    {
+        await using var doh = new DohTestServer { ["public.example"] = IPAddress.Parse("203.0.113.7") };
+        var path = Path.Combine(Path.GetTempPath(), $"sluice-dns-cache-{Guid.NewGuid():N}.json");
+        try
+        {
+            using (var r = new TunnelNameResolver { CertificateCheck = TrustAll })
+            {
+                await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+                await r.ResolveAsync("internal.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+                Assert.True(r.IsDirty);
+                r.Save(path);
+                Assert.False(r.IsDirty);
+            }
+            using var next = new TunnelNameResolver { CertificateCheck = TrustAll };
+            Assert.Equal(1, next.Load(path));   // "not found" isn't kept
+            Assert.Equal(IPAddress.Parse("203.0.113.7"),
+                await next.ResolveAsync("public.example", doh.Url, "other route", ToServer(doh), CancellationToken.None));
+            Assert.Equal(2, doh.Queries);       // the second resolver didn't ask
+            using var empty = new TunnelNameResolver();
+            Assert.Equal(0, empty.Load(path + ".missing"));
+        }
+        finally { File.Delete(path); }
+    }
+
+    // #368: the lookup was slow, so the name went to the tunnel, which couldn't open it; the address found meanwhile is tried.
+    [Fact]
+    public async Task Engine_tries_the_address_when_sending_the_name_fails()
+    {
+        await using var echo = new EchoServer();
+        await using var upstream = new Socks5TestServer();
+        await using var doh = new DohTestServer { Delay = TimeSpan.FromSeconds(1), ["refuse.test"] = IPAddress.Loopback };
+        var (engine, _) = Engine(ThroughSocks(upstream), doh);
+        engine.NameLookupWait = TimeSpan.FromMilliseconds(100);
+        var log = new ConcurrentQueue<string>();
+        engine.Tracker.Level = LogLevel.Verbose;
+        engine.Tracker.Log += (_, m) => log.Enqueue(m);
+
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var app = new TcpClient();
+        await app.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        var appSide = await listener.AcceptSocketAsync();
+        listener.Stop();
+        var run = engine.HandleAsync(appSide, new InboundRequest("refuse.test", echo.Port, 0, null, FakeName: true),
+            new NoReply(), CancellationToken.None);
+
+        var s = app.GetStream();
+        await s.WriteAsync("ping"u8.ToArray());
+        var back = new byte[4];
+        await s.ReadExactlyAsync(back).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        app.Close();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal($"127.0.0.1:{echo.Port}", upstream.LastTarget);
+        Assert.Contains(log, m => m.Contains("by name failed") && m.Contains("127.0.0.1"));
+    }
 }
 
 /// <summary>A loopback DNS-over-HTTPS server (RFC 8484 POST) answering A queries from a table; others are NXDOMAIN.</summary>
@@ -317,10 +456,14 @@ public sealed class DohTestServer : IAsyncDisposable
     public int Port { get; }
     public string Url => $"https://127.0.0.1:{Port}/dns-query";
     public int Queries => Volatile.Read(ref _queries);
-    public TimeSpan Delay { get; init; }
+    public TimeSpan Delay { get; set; }
     public bool ServerFailure { get; init; }
+    public uint Ttl { get; init; } = 30;
 
-    public IPAddress this[string name] { set => _names[name] = value; }
+    /// <summary>Delays for single names (instead of <see cref="Delay"/>).</summary>
+    public ConcurrentDictionary<string, TimeSpan> Delays { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public IPAddress this[string name] { set { lock (_names) _names[name] = value; } }
 
     public DohTestServer()
     {
@@ -360,11 +503,14 @@ public sealed class DohTestServer : IAsyncDisposable
             var body = new byte[length];
             await tls.ReadExactlyAsync(body, ct);
             Interlocked.Increment(ref _queries);
-            if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
-
             var q = DnsMessage.TryParseQuery(body)!;
-            var known = _names.TryGetValue(q.Name.TrimEnd('.'), out var ip);
-            var answer = DnsMessage.BuildResponse(body, q, known ? [ip!] : [], 30,
+            var delay = Delays.TryGetValue(q.Name.TrimEnd('.'), out var d) ? d : Delay;
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, ct);
+
+            bool known;
+            IPAddress? ip;
+            lock (_names) known = _names.TryGetValue(q.Name.TrimEnd('.'), out ip);
+            var answer = DnsMessage.BuildResponse(body, q, known ? [ip!] : [], Ttl,
                 rcode: ServerFailure ? (byte)2 : known ? (byte)0 : (byte)3);
             var header = $"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: {answer.Length}\r\n\r\n";
             await tls.WriteAsync(Encoding.ASCII.GetBytes(header), ct);

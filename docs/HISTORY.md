@@ -496,3 +496,11 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   Settings, and a choice per rule), and the tunnel gets the address; names the resolver doesn't know, or when none
   answers, still go by name. A live run showed a campus site that public DNS knows by its outside address failing, so
   such sites need a rule that uses the tunnel's server. `TunnelNameResolver`.
+- Faster name lookups through slow tunnels (2026-12-16, #368): after #363, new connections on a weak SSH link waited
+  up to 20 s for their address (a 10 s timeout at Cloudflare, then another at Google) and one timeout disposed the
+  shared connection, cancelling every other lookup on it (134 of 439 failures in a day's log). A timeout now ends the
+  lookup and retires the connection without cancelling others; connections are kept 5 minutes with HTTP/2 when offered;
+  answers are kept up to an hour, expired ones used at once while refreshed, and saved between runs; a connection waits
+  at most 2 s, then goes by name, with one retry by address if that fails before opening; a tunnel that connects opens
+  its rules' DNS connections at once. `TunnelNameResolver.ResolveWithinAsync`, `RoutingEngine.NameLookupWait`,
+  `NameCachePath`.

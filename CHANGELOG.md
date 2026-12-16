@@ -21,6 +21,13 @@ are **Unreleased** together with the coming version's section, with the install 
   own DNS-over-HTTPS server. A campus or company network's own sites may need a rule that uses the tunnel's server
   (#363).
 
+### Changed
+
+- Opening sites through a slow tunnel no longer waits long for the name lookup: a site waits at most 2 seconds for
+  its address (then goes by name while the lookup finishes), addresses are kept for up to an hour (and between runs),
+  an expired one is used at once while it is refreshed, the connection to the DNS server is kept open and reused, and
+  one slow lookup no longer makes others fail (#368).
+
 ### Fixed
 
 - Windows: a captured connection that stays idle for more than 10 minutes (an SSH session without keepalive, a pooled

@@ -63,6 +63,41 @@ public sealed class RoutingEngine : IAsyncDisposable
     /// <summary>Looks up names for tunnelled connections with the profile's DNS-over-HTTPS resolver (#363).</summary>
     public TunnelNameResolver NameResolver { get; } = new();
 
+    /// <summary>
+    /// The longest a new connection waits for its name's address (#368). Past it, the name is sent to the tunnel as is
+    /// while the lookup finishes in the background (for the next connection, and for one retry if this one fails).
+    /// </summary>
+    public TimeSpan NameLookupWait { get; set; } = TimeSpan.FromSeconds(2);
+
+    private string? _nameCachePath;
+    private readonly Timer _nameCacheSave;
+
+    /// <summary>
+    /// Where looked-up addresses are kept between runs (<see cref="TunnelNameResolver.DefaultStatePath"/>); null = not
+    /// kept. Setting it reads the file; it is written every few minutes when something changed, and on dispose.
+    /// </summary>
+    public string? NameCachePath
+    {
+        get => _nameCachePath;
+        set
+        {
+            _nameCachePath = value;
+            if (value is null) return;
+            var n = NameResolver.Load(value);
+            if (n > 0) Tracker.Write(LogLevel.Verbose, $"{n} looked-up names read from the last run");
+        }
+    }
+
+    private void SaveNameCache()
+    {
+        if (_nameCachePath is not { } path || !NameResolver.IsDirty) return;
+        try { NameResolver.Save(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Tracker.Write(LogLevel.Verbose, $"Looked-up names not saved: {ex.Message}");
+        }
+    }
+
     public RoutingEngine(Profile profile, ConnectionTracker? tracker = null)
     {
         Tracker = tracker ?? new ConnectionTracker();
@@ -76,6 +111,11 @@ public sealed class RoutingEngine : IAsyncDisposable
             : $"{name} resolved by {ResolverName(url)} to {addr}");
         NameResolver.Failed += (url, route, error) => Tracker.Write(LogLevel.Normal,
             $"{ResolverName(url)} can't be reached through {route} ({error}): names go to the tunnel by name for {NameResolver.FailedSkipTime.TotalSeconds:0} s");
+        _nameCacheSave = new Timer(_ => SaveNameCache(), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+        Backends.StatusChanged += (t, st) =>
+        {
+            if (st.State == Tunnels.SessionState.Connected) WarmUpNameLookups(t.Id);
+        };
         Ipv6Fallback.Marked += (route, span) => Tracker.Write(LogLevel.Normal,
             $"IPv6 destinations fail through {route} while IPv4 works: refusing IPv6 through it for {span.TotalMinutes:F0} minutes, so apps use IPv4");
     }
@@ -95,8 +135,10 @@ public sealed class RoutingEngine : IAsyncDisposable
         await _relayLog.DisposeAsync();
         if (RelayStats.TotalDown.Reads + RelayStats.TotalUp.Reads > 0)
             Tracker.Write(LogLevel.Normal, $"Relay totals: down {RelayStats.TotalDown}; up {RelayStats.TotalUp}");
+        await _nameCacheSave.DisposeAsync();
+        SaveNameCache();
+        NameResolver.Dispose();   // before the tunnels, so its closing connections are not reported as failures
         await Backends.DisposeAsync();
-        NameResolver.Dispose();
     }
 
     public Profile Profile => _state.Profile;
@@ -358,8 +400,24 @@ public sealed class RoutingEngine : IAsyncDisposable
 
             // Hold the route's tunnels for the life of the connection (they are never stopped as idle meanwhile).
             using var leases = LeaseTunnels(state.Profile, match.Action);
-            var host = (faked ? await AddressForTunnelAsync(state, match, req, linked.Token) : null) ?? req.Host;
-            using var upstream = await state.Connector.ConnectAsync(match.Action, match.Rule.Name, host, req.Port, req.ProcessId, linked.Token);
+            var (addr, pending) = faked ? await AddressForTunnelAsync(state, match, req, linked.Token) : (null, null);
+            TcpClient upstream;
+            try
+            {
+                upstream = await state.Connector.ConnectAsync(match.Action, match.Rule.Name, addr?.ToString() ?? req.Host, req.Port, req.ProcessId, linked.Token);
+            }
+            catch (Exception ex) when (pending is not null && ex is not OperationCanceledException && ex is not ConnectionBlockedException)
+            {
+                // Sent by name because the lookup was slow, and the tunnel server couldn't open it (often: it can't
+                // resolve the name). If the lookup has found the address meanwhile, try once more with it (#368).
+                IPAddress? found = null;
+                try { found = await pending.WaitAsync(NameResolver.Timeout, linked.Token); }
+                catch (TimeoutException) { }
+                if (found is null) throw;
+                Tracker.Write(LogLevel.Verbose, $"{who} - {target} by name failed ({ex.Message}); trying {found}");
+                upstream = await state.Connector.ConnectAsync(match.Action, match.Rule.Name, found.ToString(), req.Port, req.ProcessId, linked.Token);
+            }
+            using var _upstream = upstream;
             opened = true;
             if (tunneled) Ipv6Fallback.Opened(via, req.Host);
 
@@ -412,17 +470,34 @@ public sealed class RoutingEngine : IAsyncDisposable
     /// For a faked name (one the app looked up through Sluice's DNS) going to a tunnel or chain: the address the rule's
     /// DNS-over-HTTPS servers give (by default Cloudflare, then Google), asked through that same route (#363); null =
     /// send the name (resolver "tunnel server", the servers don't know the name, or none of them answered).
+    /// Waits at most <see cref="NameLookupWait"/>; past it the lookup is still running (<c>Pending</c>) and the name is
+    /// sent meanwhile (#368).
     /// </summary>
-    private async Task<string?> AddressForTunnelAsync(Snapshot state, RuleMatch match, InboundRequest req, CancellationToken ct)
+    private async Task<(IPAddress? Addr, Task<IPAddress?>? Pending)> AddressForTunnelAsync(Snapshot state, RuleMatch match,
+        InboundRequest req, CancellationToken ct)
     {
         if (match.Action.Type is not (RuleActionType.Tunnel or RuleActionType.Chain) || IPAddress.TryParse(req.Host, out _))
-            return null;
+            return (null, null);
         var urls = state.Profile.Options.Resolve.ResolverUrlsFor(match.Rule);
-        if (urls.Count == 0) return null;
-        var route = Describe(match.Action);
-        var addr = await NameResolver.ResolveAsync(req.Host, urls, route, async (h, p, t) =>
-            new OwnedNetworkStream(await state.Connector.ConnectAsync(match.Action, match.Rule.Name, h, p, req.ProcessId, t)), ct);
-        return addr?.ToString();
+        if (urls.Count == 0) return (null, null);
+        return await NameResolver.ResolveWithinAsync(req.Host, urls, Describe(match.Action),
+            Opener(state, match.Action, match.Rule.Name), NameLookupWait, ct);
+    }
+
+    private static TunnelNameResolver.Opener Opener(Snapshot state, RuleAction action, string ruleName) =>
+        async (h, p, t) => new OwnedNetworkStream(await state.Connector.ConnectAsync(action, ruleName, h, p, 0, t));
+
+    /// <summary>A tunnel just connected: open the DNS-over-HTTPS connections of the rules that use it (#368).</summary>
+    private void WarmUpNameLookups(int tunnelId)
+    {
+        var state = _state;
+        var seen = new HashSet<string>();
+        foreach (var rule in state.Profile.Rules.Where(r => r.Enabled && r.Action.Type == RuleActionType.Tunnel && r.Action.TargetId == tunnelId))
+        {
+            var urls = state.Profile.Options.Resolve.ResolverUrlsFor(rule);
+            if (urls.Count == 0 || !seen.Add(urls[0])) continue;
+            NameResolver.WarmUp(urls, Describe(rule.Action), Opener(state, rule.Action, rule.Name));
+        }
     }
 
     private static string ResolverName(string url) => url switch

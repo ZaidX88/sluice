@@ -437,11 +437,13 @@ public sealed class RoutingEngine : IAsyncDisposable
 
             // Arriving data also tells the health checks the route's tunnels are working (see TunnelBackends.StallTime).
             var tunnelIds = BackendTunnels(state.Profile, match.Action).Select(t => t.Id).ToArray();
+            var use = (upstream as Tunnels.PooledTcpClient)?.Use;   // the session it went through, if pooled (#369)
             await Relay.RunAsync(app, upstream.Client,
-                n => Tracker.CountSent(entry, n),
+                n => { Tracker.CountSent(entry, n); use?.Count(n); },
                 n =>
                 {
                     Tracker.CountReceived(entry, n);
+                    use?.Count(n);
                     foreach (var id in tunnelIds) Backends.NoteData(id);
                 },
                 linked.Token,

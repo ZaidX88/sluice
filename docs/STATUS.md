@@ -95,7 +95,9 @@ failed checks in a row (or one after connections to two different targets failed
 got through it for 60 s** (`StallTime`: no data, no working check; the relay calls `NoteData`): a weak link or a tunnel
 filled by a download can take longer than the check allows to open a new channel, and restarting it would reset every
 connection through it (#362). A replaced session drains for 90 s; a server name that cannot be resolved during a
-reconnect uses its last good address; only a login the server refuses stops the retries.
+reconnect uses its last good address; only a login the server refuses stops the retries. An SSH tunnel runs a second
+session to its server when the first carries 4 connections or a large transfer, and new connections go to the less
+loaded one, so one lost packet no longer stalls every connection (#369; setting `sessions`, 1–4, default 2).
 
 **Linux** (`src/Sluice.Platform.Linux/Capture/`):
 

@@ -519,3 +519,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   link-emulator bench, without that, the slow first hop was never marked failed and stayed first, so later connections
   waited for a race and some stayed on it. `RecentTimes`, `TunnelConnector.Raced` / `Outraced`,
   `TunnelNameResolver.Raced`.
+- Several SSH sessions per tunnel (2026-12-16, #369): every connection through an SSH tunnel shared one TCP
+  connection, so on a lossy link one lost packet stalled all of them (head-of-line blocking). A second session to the
+  same server now starts when the first is loaded, and new connections go to the cheaper one (power of two choices,
+  peak-EWMA open time × open connections). `SessionPool.cs`, `TunnelBackends.AcquireAsync`, `PooledTcpClient`.

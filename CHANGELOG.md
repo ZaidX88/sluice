@@ -30,6 +30,10 @@ are **Unreleased** together with the coming version's section, with the install 
 - A slow tunnel or DNS server no longer holds connections up: when a redundancy chain's tunnel or the public DNS
   server takes longer than it usually does, Sluice also tries the next one and uses whichever answers first; a
   chain's tunnel that lost goes last for the chain's recheck time (a minute by default) (#371).
+- An SSH tunnel now opens a second session to its server when it is busy (several connections or a large download)
+  and spreads new connections over both, so on a lossy link one lost packet no longer holds up every site and
+  download at once. It uses the same login and server; a tunnel's `sessions` setting (1 to 4) changes the number
+  (#369).
 
 ### Fixed
 

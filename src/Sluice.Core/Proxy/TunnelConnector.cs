@@ -202,18 +202,23 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
     private RecentTimes OpenTimes(int tunnelId) => _openTimes.GetOrAdd(tunnelId, _ => new RecentTimes());
 
     /// <summary>
-    /// Replaces an encrypted first hop by the local SOCKS5 endpoint of its running session.
+    /// Replaces an encrypted first hop by the local SOCKS5 endpoint of one of its running sessions (an SSH tunnel may
+    /// have several, #369; the use says which, and is counted while the connection is open).
     /// (Later hops would need the session's transport to run through the earlier hops; not supported yet.)
     /// </summary>
-    private async Task<IReadOnlyList<Tunnel>> ResolveBackendHopsAsync(IReadOnlyList<Tunnel> hops, CancellationToken ct)
+    private async Task<(IReadOnlyList<Tunnel> Hops, Tunnels.SessionUse? Use)> ResolveBackendHopsAsync(
+        IReadOnlyList<Tunnel> hops, CancellationToken ct)
     {
         for (var i = 1; i < hops.Count; i++)
             if (Tunnels.TunnelBackends.Handles(hops[i].Type))
                 throw new ProxyException($"{hops[i].Type.DisplayName()} tunnel \"{hops[i]}\" can only be the first hop of a chain");
-        if (!Tunnels.TunnelBackends.Handles(hops[0].Type)) return hops;
+        if (!Tunnels.TunnelBackends.Handles(hops[0].Type)) return (hops, null);
         if (backends is null) throw new ProxyException($"{hops[0].Type.DisplayName()} tunnels are not available here");
-        var local = await backends.AsLocalSocksAsync(hops[0], ct);
-        return [local, .. hops.Skip(1)];
+        var use = await backends.AcquireAsync(hops[0], ct);
+        var t = hops[0];
+        var ep = use.EndPoint;
+        var local = new Tunnel { Id = t.Id, Type = TunnelType.Socks5, Address = ep.Address.ToString(), Port = ep.Port, Label = t.Label ?? t.ToString() };
+        return ([local, .. hops.Skip(1)], use);
     }
 
     /// <summary>Connect to hops[0], then tunnel hop-by-hop, finally to host:port.</summary>
@@ -222,15 +227,23 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
     {
         // An encrypted first hop runs as a local session; failures that point at it are reported so it is checked now.
         var session = Tunnels.TunnelBackends.Handles(hops[0].Type) ? hops[0] : null;
-        hops = await ResolveBackendHopsAsync(hops, ct);
+        (hops, var use) = await ResolveBackendHopsAsync(hops, ct);
+        var started = Stopwatch.GetTimestamp();
         TcpClient client;
         try
         {
-            client = await OpenTcpAsync(hops[0].Address, hops[0].Port, timeout, ct);
+            client = use is null ? await OpenTcpAsync(hops[0].Address, hops[0].Port, timeout, ct) : await OpenPooledAsync(use, timeout, ct);
         }
         catch (Exception ex) when (session is not null && ex is SocketException or TimeoutException)
         {
+            use?.Failed(timeout);
+            use?.Dispose();
             backends?.ReportProblem(session.Id, "its local endpoint did not accept a connection");
+            throw;
+        }
+        catch
+        {
+            use?.Dispose();
             throw;
         }
         try
@@ -243,17 +256,52 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
                 var (nextHost, nextPort) = i + 1 < hops.Count ? (hops[i + 1].Address, hops[i + 1].Port) : (host, port);
                 await ProxyHandshake.ConnectAsync(stream, hops[i], nextHost, nextPort, cts.Token);
             }
+            use?.Opened(Stopwatch.GetElapsedTime(started));
             return client;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             client.Dispose();
+            use?.Failed(timeout);
+            use?.Dispose();
             if (session is not null)
             {
                 backends?.ReportProblem(session.Id, $"a connection to {host}:{port} got no answer within {timeout.TotalSeconds:F0} s", host);
                 throw new TimeoutException($"{session.Type.DisplayName()} tunnel {session} did not answer within {timeout.TotalSeconds:F0} s (checking it now)");
             }
             throw new TimeoutException($"Tunnel handshake timed out via {hops[0]}");
+        }
+        catch (ProxyException)
+        {
+            // The tunnel answered (the target refused or can't be reached from its server): the session works.
+            client.Dispose();
+            use?.Opened(Stopwatch.GetElapsedTime(started));
+            use?.Dispose();
+            throw;
+        }
+        catch
+        {
+            client.Dispose();
+            use?.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Connects to a session's local endpoint; the connection carries the use, which ends when it closes.</summary>
+    private static async Task<TcpClient> OpenPooledAsync(Tunnels.SessionUse use, TimeSpan timeout, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        var client = new Tunnels.PooledTcpClient(use) { NoDelay = true };
+        try
+        {
+            await client.ConnectAsync(use.EndPoint, cts.Token);
+            return client;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            client.Dispose();
+            throw new TimeoutException($"Connection to {use.EndPoint} timed out");
         }
         catch
         {

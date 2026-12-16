@@ -535,7 +535,7 @@ public class LiveSingBoxTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Lifecycle_DeadServer_RetriesThenGivesUp_UntilReset()
+    public async Task Lifecycle_DeadServer_KeepsRetryingWhileWanted()
     {
         if (!Enabled) return;
         await using var b = Backends();
@@ -557,13 +557,14 @@ public class LiveSingBoxTests : IAsyncLifetime
                 await Task.Delay(250);
             }
         }
-        Assert.Equal(SessionState.Failed, b.GetStatus(dead.Id).State);
-        Assert.Contains("stopped after", (await Assert.ThrowsAnyAsync<IOException>(() => b.GetLocalSocksAsync(dead, default))).Message);
+        // A network failure is not given up on (#362): it keeps being retried at the longest delay while in use.
+        Assert.Equal(SessionState.Reconnecting, b.GetStatus(dead.Id).State);
+        Assert.Contains("keeps trying", b.GetStatus(dead.Id).Detail);
+        lock (changes) Assert.DoesNotContain(SessionState.Failed, changes);
         Assert.DoesNotContain(Process.GetProcessesByName("sing-box").Select(p => p.Id), b.IsHelperProcess);
 
         b.ResetFailures(dead.Id);                                    // Check / off-and-on
         Assert.Equal(SessionState.NotStarted, b.GetStatus(dead.Id).State);
-        lock (changes) Assert.Contains(SessionState.Failed, changes);
     }
 
     [Fact]
@@ -645,7 +646,11 @@ public class LiveSingBoxTests : IAsyncLifetime
         SingBoxPath = Exe,
         HealthInterval = TimeSpan.Zero,
         ProbeTimeout = TimeSpan.FromSeconds(2),
+        ProbeTimeoutMax = TimeSpan.FromSeconds(2),
         RestartOnNetworkChange = false,
+        StallTime = TimeSpan.Zero,
+        DrainTime = TimeSpan.Zero,
+        ProblemTargetsForCheck = 1,
     };
 
     /// <summary>
@@ -722,7 +727,7 @@ public class LiveSingBoxTests : IAsyncLifetime
         if (!Enabled) return;
         await using var b = FastBackends();
         b.HealthInterval = TimeSpan.FromSeconds(1);
-        b.BusyGrace = TimeSpan.FromSeconds(3);
+        b.StallTime = TimeSpan.FromSeconds(3);
         var log = new List<string>();
         b.Log = m => { lock (log) log.Add(m); };
         var t = TrojanTunnel();
@@ -747,6 +752,84 @@ public class LiveSingBoxTests : IAsyncLifetime
             await WaitForState(b, t.Id, SessionState.Reconnecting, 25);
         }
         await WaitForState(b, t.Id, SessionState.Connected, 30);
+    }
+
+    /// <summary>
+    /// A weak link (#362): checks fail, but something got through within <see cref="TunnelBackends.StallTime"/>, so the
+    /// session is kept (Not responding) instead of restarted; once the server answers again it is Connected.
+    /// </summary>
+    [Fact]
+    public async Task SlowTunnel_FailedChecks_WithinStallTime_AreNotRestarted()
+    {
+        if (!Enabled) return;
+        await using var b = FastBackends();
+        b.HealthInterval = TimeSpan.FromSeconds(1);
+        b.StallTime = TimeSpan.FromMinutes(5);
+        var t = TrojanTunnel();
+        await b.GetLocalSocksAsync(t, default);
+        var seen = new List<SessionState>();
+        b.StatusChanged += (_, st) => { lock (seen) seen.Add(st.State); };
+
+        using (new Frozen(_server!))
+        {
+            await WaitForState(b, t.Id, SessionState.NotResponding, 15);
+            var until = DateTime.UtcNow.AddSeconds(10);              // several more failed checks
+            while (DateTime.UtcNow < until) { await b.MonitorOnceAsync(); await Task.Delay(250); }
+            lock (seen) Assert.DoesNotContain(SessionState.Reconnecting, seen);
+        }
+        await WaitForState(b, t.Id, SessionState.Connected, 20);   // the same session, responding again
+        lock (seen) Assert.DoesNotContain(SessionState.Reconnecting, seen);
+    }
+
+    /// <summary>One site that does not answer is not a broken tunnel (#362): only a second target starts a check.</summary>
+    [Fact]
+    public async Task OneSlowTarget_DoesNotStartAnUrgentCheck_TwoDo()
+    {
+        if (!Enabled) return;
+        await using var b = FastBackends();
+        b.ProblemTargetsForCheck = 2;
+        var log = new List<string>();
+        b.Log = m => { lock (log) log.Add(m); };
+        var t = TrojanTunnel();
+        var profile = Profile.CreateDefault();
+        profile.Tunnels.Add(t);
+        await b.PruneAsync(profile);
+        await b.GetLocalSocksAsync(t, default);
+
+        b.ReportProblem(t.Id, "a connection to a.example:443 got no answer within 20 s", "a.example");
+        b.ReportProblem(t.Id, "a connection to a.example:443 got no answer within 20 s", "a.example");
+        lock (log) Assert.DoesNotContain(log, m => m.Contains("checking the tunnel now"));
+
+        b.ReportProblem(t.Id, "a connection to b.example:443 got no answer within 20 s", "b.example");
+        lock (log) Assert.Contains(log, m => m.Contains("checking the tunnel now"));
+    }
+
+    /// <summary>
+    /// A session replaced after failed checks keeps running for <see cref="TunnelBackends.DrainTime"/> (its open
+    /// connections may still work; its helper still counts as Sluice's own), then is closed (#362).
+    /// </summary>
+    [Fact]
+    public async Task ReplacedSession_Drains_ThenCloses()
+    {
+        if (!Enabled) return;
+        await using var b = FastBackends();
+        b.HealthInterval = TimeSpan.FromSeconds(1);
+        b.DrainTime = TimeSpan.FromSeconds(4);
+        var t = TrojanTunnel();
+        await b.GetLocalSocksAsync(t, default);
+        var old = Process.GetProcessesByName("sing-box").Select(p => p.Id).Single(b.IsHelperProcess);
+
+        using (new Frozen(_server!))
+            await WaitForState(b, t.Id, SessionState.Reconnecting, 20);
+        Assert.True(b.IsHelperProcess(old));                         // draining, not killed
+        Assert.False(Process.GetProcessById(old).HasExited);
+        await WaitForState(b, t.Id, SessionState.Connected, 30);
+
+        await Task.Delay(4500);
+        await b.MonitorOnceAsync();
+        Assert.False(b.IsHelperProcess(old));
+        for (var i = 0; i < 25 && Process.GetProcessesByName("sing-box").Any(p => p.Id == old); i++) await Task.Delay(200);
+        Assert.DoesNotContain(Process.GetProcessesByName("sing-box"), p => p.Id == old);
     }
 
     [Fact]

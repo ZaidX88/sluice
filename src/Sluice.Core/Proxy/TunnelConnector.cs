@@ -161,7 +161,7 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
             client.Dispose();
             if (session is not null)
             {
-                backends?.ReportProblem(session.Id, $"a connection to {host}:{port} got no answer within {timeout.TotalSeconds:F0} s");
+                backends?.ReportProblem(session.Id, $"a connection to {host}:{port} got no answer within {timeout.TotalSeconds:F0} s", host);
                 throw new TimeoutException($"{session.Type.DisplayName()} tunnel {session} did not answer within {timeout.TotalSeconds:F0} s (checking it now)");
             }
             throw new TimeoutException($"Tunnel handshake timed out via {hops[0]}");

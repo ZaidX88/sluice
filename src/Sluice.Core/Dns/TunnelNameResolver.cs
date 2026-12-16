@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text.Json;
+using Sluice.Core.Proxy;
 
 namespace Sluice.Core.Dns;
 
@@ -27,6 +29,7 @@ public sealed class TunnelNameResolver : IDisposable
     private readonly ConcurrentDictionary<(string Url, string Name, string Route), Lazy<Task<Outcome>>> _inFlight = new();
     private readonly ConcurrentDictionary<(string Url, string Route), HttpClient> _clients = new();
     private readonly ConcurrentDictionary<(string Url, string Route), (DateTime Until, bool TimedOut)> _failedUntil = new();
+    private readonly ConcurrentDictionary<string, RecentTimes> _answerTimes = new();
     private int _dirty;
     private volatile bool _disposed;
 
@@ -58,6 +61,21 @@ public sealed class TunnelNameResolver : IDisposable
     /// <summary>How long a server that failed through a route is skipped for that route (names go by name meanwhile).</summary>
     public TimeSpan FailedSkipTime { get; set; } = TimeSpan.FromSeconds(15);   // short: one slow moment shouldn't turn it off for long
 
+    /// <summary>How long a server may take before the next one is asked too, until the route has enough recent
+    /// answers to judge (then about their 95th percentile, between <see cref="RaceMin"/> and <see cref="RaceMax"/>).</summary>
+    public TimeSpan RaceFallback { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>The next server is never asked sooner than this, however fast the route usually answers.</summary>
+    public TimeSpan RaceMin { get; set; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>The next server is asked by this time at the latest, however slow the route usually is: before the
+    /// engine's 2 s wait for an answer ends, so the second server can still help the connection waiting for it.</summary>
+    public TimeSpan RaceMax { get; set; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>A server was slower than usual, so the next one is asked too: the name, the slow server's URL, the
+    /// next server's URL, how long the slow one had taken.</summary>
+    public event Action<string, string, string, TimeSpan>? Raced;
+
     /// <summary>A name looked up: the name, the server URL, the address (null = the server doesn't know it).</summary>
     public event Action<string, string, IPAddress?>? Resolved;
 
@@ -84,7 +102,8 @@ public sealed class TunnelNameResolver : IDisposable
     /// <summary>
     /// Asks <paramref name="urls"/> in order: the first that answers decides (an address, or "not found" = null, which
     /// sends the name as is). One that fails fast passes the name to the next; one that times out ends it (the route
-    /// is slow; the next server would be too). None answering = null.
+    /// is slow; the next server would be too). None answering = null. When a server is slower than it usually is
+    /// through this route, the next one is asked too and the first answer is used (#371); once per lookup.
     /// </summary>
     public Task<IPAddress?> ResolveAsync(string name, IReadOnlyList<string> urls, string routeKey, Opener open,
         CancellationToken ct) => ChainAsync(name.TrimEnd('.'), urls, routeKey, open).WaitAsync(ct);
@@ -107,14 +126,63 @@ public sealed class TunnelNameResolver : IDisposable
     private async Task<IPAddress?> ChainAsync(string name, IReadOnlyList<string> urls, string routeKey, Opener open)
     {
         if (name.Length == 0 || IPAddress.TryParse(name, out _)) return null;
+        // Any server's kept answer first: after a raced lookup the answer may be the second server's.
         foreach (var url in urls)
+            if (TryCached(name, url, routeKey, open, out var kept)) return kept;
+
+        var running = new Dictionary<Task<Outcome>, (string Url, long Started)>();
+        using var timers = new CancellationTokenSource();
+        var next = 0;
+        var raced = false;
+        try
         {
-            var outcome = await AskAsync(name, url, routeKey, open);
-            if (outcome.Answered) return outcome.Addr;
-            if (outcome.TimedOut) return null;
+            while (true)
+            {
+                if (running.Count == 0)
+                {
+                    if (next >= urls.Count) return null;
+                    running[AskAsync(name, urls[next], routeKey, open)] = (urls[next++], Stopwatch.GetTimestamp());
+                }
+                Task? timer = null;
+                if (!raced && running.Count == 1 && next < urls.Count)
+                {
+                    var started = running.Values.First().Started;
+                    var left = AnswerTimes(routeKey).HedgeAfter(RaceFallback, RaceMin, RaceMax) - Stopwatch.GetElapsedTime(started);
+                    timer = left > TimeSpan.Zero ? Task.Delay(left, timers.Token) : Task.CompletedTask;
+                }
+                var done = timer is null ? await Task.WhenAny(running.Keys) : await Task.WhenAny([.. running.Keys, timer]);
+                if (done == timer)
+                {
+                    raced = true;
+                    var slow = running.Values.First();
+                    Raced?.Invoke(name, slow.Url, urls[next], Stopwatch.GetElapsedTime(slow.Started));
+                    running[AskAsync(name, urls[next], routeKey, open)] = (urls[next++], Stopwatch.GetTimestamp());
+                    continue;
+                }
+                var task = (Task<Outcome>)done;
+                running.Remove(task);
+                var outcome = await task;
+                if (outcome.Answered) return outcome.Addr;
+                // A timeout means the route is slow and the next server would be too, unless one is already being asked.
+                if (outcome.TimedOut && running.Count == 0) return null;
+            }
         }
-        return null;
+        finally { timers.Cancel(); }   // a lookup still running finishes by itself and fills the cache
     }
+
+    private bool TryCached(string name, string url, string routeKey, Opener open, out IPAddress? addr)
+    {
+        addr = null;
+        if (!_cache.TryGetValue((url, name), out var c)) return false;
+        var now = DateTime.UtcNow;
+        if (c.Until <= now && (c.Addr is null || c.StaleUntil <= now)) return false;
+        var ask = AskAsync(name, url, routeKey, open);   // fresh: returns it; stale: returns it and refreshes it
+        if (!ask.IsCompleted) return false;
+        addr = ask.Result.Addr;
+        return ask.Result.Answered;
+    }
+
+    private RecentTimes AnswerTimes(string routeKey) => _answerTimes.GetOrAdd(routeKey, _ => new RecentTimes());
 
     private Task<Outcome> AskAsync(string name, string url, string routeKey, Opener open)
     {
@@ -152,6 +220,7 @@ public sealed class TunnelNameResolver : IDisposable
         string? error = null;
         IPAddress? addr = null;
         var answered = false;
+        var started = Stopwatch.GetTimestamp();
         await Task.Yield();   // run the lookup apart from the caller that started it
         // A kept connection may have died with its tunnel session: one more try (the pool opens a new one).
         for (var attempt = 0; attempt < 2 && !answered && !cts.IsCancellationRequested; attempt++)
@@ -169,6 +238,7 @@ public sealed class TunnelNameResolver : IDisposable
                 error = cts.IsCancellationRequested ? $"no answer within {Timeout.TotalSeconds:0} s" : Describe(ex);
             }
         }
+        if (answered) AnswerTimes(routeKey).Add(Stopwatch.GetElapsedTime(started));
         var timedOut = !answered && cts.IsCancellationRequested;
         // A connection that gave no answer may be stuck: new lookups get a new one. It is closed only later, so the
         // other lookups on it (HTTP/2) end by themselves instead of being cancelled (#368).

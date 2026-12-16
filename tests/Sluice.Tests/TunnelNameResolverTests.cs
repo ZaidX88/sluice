@@ -315,6 +315,61 @@ public class TunnelNameResolverTests
         Assert.Equal(0, second.Queries);
     }
 
+    private static TunnelNameResolver.Opener ToEither(DohTestServer first, DohTestServer second) => async (host, _, ct) =>
+    {
+        var c = new TcpClient();
+        await c.ConnectAsync(IPAddress.Loopback, host == "first.test" ? first.Port : second.Port, ct);
+        return c.GetStream();
+    };
+
+    private static readonly string[] TwoServers = ["https://first.test/dns-query", "https://second.test/dns-query"];
+
+    // #371: a server slower than usual gets company: the second is asked too and the first answer is used.
+    [Fact]
+    public async Task Slow_first_server_is_beaten_by_the_second()
+    {
+        await using var slow = new DohTestServer { Delay = TimeSpan.FromSeconds(4), ["public.example"] = IPAddress.Parse("203.0.113.1") };
+        await using var fast = new DohTestServer { ["public.example"] = IPAddress.Parse("203.0.113.2") };
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll, RaceFallback = TimeSpan.FromMilliseconds(300) };
+        var raced = new List<string>();
+        r.Raced += (name, from, to, _) => { lock (raced) raced.Add($"{name} {from} -> {to}"); };
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var addr = await r.ResolveAsync("public.example", TwoServers, "route", ToEither(slow, fast), CancellationToken.None);
+        sw.Stop();
+
+        Assert.Equal(IPAddress.Parse("203.0.113.2"), addr);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2.5), $"took {sw.Elapsed.TotalSeconds:F1} s");
+        Assert.Equal([$"public.example {TwoServers[0]} -> {TwoServers[1]}"], raced);
+
+        // The second server's answer is kept: asking again doesn't wait for the first server or race again.
+        sw.Restart();
+        Assert.Equal(IPAddress.Parse("203.0.113.2"),
+            await r.ResolveAsync("public.example", TwoServers, "route", ToEither(slow, fast), CancellationToken.None));
+        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(200), $"took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Single(raced);
+    }
+
+    // #371: while the first server answers in its usual time, the second is never asked.
+    [Fact]
+    public async Task Fast_first_server_never_asks_the_second()
+    {
+        await using var first = new DohTestServer();
+        await using var second = new DohTestServer();
+        for (var i = 0; i < 8; i++) first[$"n{i}.example"] = IPAddress.Parse($"203.0.113.{i + 1}");
+        using var r = new TunnelNameResolver { CertificateCheck = TrustAll };
+        var raced = 0;
+        r.Raced += (_, _, _, _) => Interlocked.Increment(ref raced);
+
+        for (var i = 0; i < 8; i++)
+            Assert.Equal(IPAddress.Parse($"203.0.113.{i + 1}"),
+                await r.ResolveAsync($"n{i}.example", TwoServers, "route", ToEither(first, second), CancellationToken.None));
+
+        Assert.Equal(8, first.Queries);
+        Assert.Equal(0, second.Queries);
+        Assert.Equal(0, raced);
+    }
+
     // #368: one lookup timing out used to close the shared connection and cancel every other lookup on it.
     [Fact]
     public async Task One_timeout_does_not_cancel_other_lookups()

@@ -109,6 +109,8 @@ public sealed class RoutingEngine : IAsyncDisposable
         NameResolver.Resolved += (name, url, addr) => Tracker.Write(LogLevel.Verbose, addr is null
             ? $"{name} not found by {ResolverName(url)}, sent to the tunnel by name"
             : $"{name} resolved by {ResolverName(url)} to {addr}");
+        NameResolver.Raced += (name, slow, next, took) => Tracker.Write(LogLevel.Verbose,
+            $"{name}: {ResolverName(slow)} slower than usual ({took.TotalSeconds:F1} s), also asking {ResolverName(next)}");
         NameResolver.Failed += (url, route, error) => Tracker.Write(LogLevel.Normal,
             $"{ResolverName(url)} can't be reached through {route} ({error}): names go to the tunnel by name for {NameResolver.FailedSkipTime.TotalSeconds:0} s");
         _nameCacheSave = new Timer(_ => SaveNameCache(), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
@@ -176,7 +178,15 @@ public sealed class RoutingEngine : IAsyncDisposable
             Tracker.Write(LogLevel.Error, problem);
     }
 
-    private Snapshot Build(Profile p) => new(p, new RuleEngine(p.Rules), new TunnelConnector(p, Backends) { Resolver = _resolver });
+    private Snapshot Build(Profile p)
+    {
+        var connector = new TunnelConnector(p, Backends) { Resolver = _resolver };
+        connector.Raced += (chain, slow, next, took) => Tracker.Write(LogLevel.Verbose,
+            $"Chain {chain}: {slow} slower than usual ({took.TotalSeconds:F1} s), also trying {next}");
+        connector.Outraced += (chain, slow, winner, span) => Tracker.Write(LogLevel.Normal,
+            $"Chain {chain}: {winner} answered before {slow}; {slow} goes last for {span.TotalSeconds:F0} s");
+        return new(p, new RuleEngine(p.Rules), connector);
+    }
 
     /// <summary>Endpoints this app listens on; connections to them are refused (loop guard).</summary>
     public void RegisterOwnEndpoint(IPEndPoint ep) => _ownEndpoints[ep] = 0;

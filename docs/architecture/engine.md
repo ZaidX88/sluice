@@ -127,8 +127,12 @@ hostname of fake IPs) and by `LinuxCapture.FlowTable`.
   - `Tunnel`: fails if the tunnel is turned off (no silent direct fallback), otherwise one hop.
   - `Chain` (`TunnelChain`, only enabled hops of enabled tunnels): `Simple` connects to the first hop and runs one
     handshake per hop; `Redundancy` tries hops in order with `RedundancyTimeoutSeconds`, skips a failed one for
-    `RedundancyRecheckSeconds`, optionally falls back to Direct; `LoadBalancing` picks a random hop, sticky per PID with
-    `LoadBalanceSamePerPid`.
+    `RedundancyRecheckSeconds`, optionally falls back to Direct; when the hop being tried is slower than usual (the 95th
+    percentile of its last 20 opens, `RecentTimes`; 2 s until it has 5, at least 1 s, at most the timeout) the next
+    hop is tried too and the first connection that opens is used (#371; once per connection; the slower attempt
+    finishes and its connection is closed, so a session it is starting isn't cut off; logged at Verbose as "slower
+    than usual"); a hop that loses a race goes last for `RedundancyRecheckSeconds` (logged at Normal), as a failed
+    one is skipped, so later connections don't each wait for a race or stay on the slow hop; `LoadBalancing` picks a random hop, sticky per PID with `LoadBalanceSamePerPid`.
   - An **encrypted first hop** (SSH or a sing-box protocol) is replaced by the local SOCKS5 endpoint of its session
     (`TunnelBackends.AsLocalSocksAsync`). Encrypted tunnels can only be the first hop of a chain. Timeouts and refused
     local endpoints are reported back (`ReportProblem`) so the session is checked at once.
@@ -175,7 +179,11 @@ server isn't asked; names only the tunnel server's network knows keep working). 
 reply, a refused connection; one retry on a fresh connection) passes the name to the next; one that doesn't answer
 within 10 s ends the lookup (the route is slow, so the next server would be too, #368) and its connection is retired
 for new lookups but closed only later, so the other lookups on it aren't cancelled. A failed server is skipped for
-that route for 15 s, logged at Normal once; when none answers, the name is sent. **Speed on slow links (#368):** a
+that route for 15 s, logged at Normal once; when none answers, the name is sent. A server slower than it usually is
+through that route (the 95th percentile of the route's last 20 answers; 1 s until there are 5, between 0.3 and 1.5 s,
+so before the 2 s wait below ends) gets the next server asked too, and the first answer is used (#371; once per
+lookup; logged at Verbose as "slower than usual"); every server's kept answer is checked before asking any, so the
+second server's answer is reused. **Speed on slow links (#368):** a
 connection waits at most `RoutingEngine.NameLookupWait` (2 s) for its address (`ResolveWithinAsync`); past it the name
 is sent and the lookup finishes in the background, filling the cache; if sending the name fails before the connection
 opens and the lookup has found an address by then, the connection is tried once more with it. Answers are cached per

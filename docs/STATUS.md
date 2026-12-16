@@ -18,7 +18,7 @@ Sluice captures other applications' connections and routes each one by rules: **
 | Share links and subscriptions | ✅ | ✅ |
 | Capturing other apps' traffic | ✅ WinDivert | ✅ nftables + NFQUEUE |
 | Fake DNS (198.18.0.0/15) so hostnames reach tunnels; kept across restarts (`fake-dns.json`) | ✅ | ✅ |
-| Names for tunnelled connections looked up with DNS-over-HTTPS through the tunnel (Cloudflare, then Google, by default; per rule; #363) | ✅ | ✅ |
+| Names for tunnelled connections looked up with DNS-over-HTTPS through the tunnel (Cloudflare, then Google, by default; per rule; #363; Google asked too when Cloudflare is slower than usual, #371) | ✅ | ✅ |
 | UDP through tunnels (QUIC, games, calls) | ✅ | ✅ tproxy (#60) |
 | Direct UDP to names looked up through the tunnel (placeholder addresses), also with UDP set to go direct | ✅ (#53, #208) | ✅ (#60, #209) |
 | Tunnel lifecycle: on/off, idle stop, health checks, retries, restart on network change, notifications | ✅ | ✅ |

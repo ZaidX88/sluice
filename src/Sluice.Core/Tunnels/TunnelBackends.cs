@@ -45,9 +45,11 @@ public sealed record SessionStatus(SessionState State, string? Detail, DateTime 
 ///    the same bad link (#362). The replaced session keeps serving its open connections for <see cref="DrainTime"/>;
 ///  - a session that cannot start is retried with growing delays while it is wanted. A login the server refuses
 ///    stops after <see cref="MaxAttempts"/> attempts (state Failed) until the user checks or re-enables the tunnel;
-///    network failures keep being retried at the longest delay.
+///    network failures keep being retried at the longest delay;
+///  - an SSH tunnel may run more than one session to its server (<see cref="SshSessions"/>, #369): the first is the
+///    one above; more start when it is loaded, carry new connections by cost and close when unused (SessionPool.cs).
 /// </summary>
-public sealed class TunnelBackends : IAsyncDisposable
+public sealed partial class TunnelBackends : IAsyncDisposable
 {
     private sealed class TunnelHealth
     {
@@ -164,6 +166,7 @@ public sealed class TunnelBackends : IAsyncDisposable
         if (!force && now == _network) return false;
         _network = now;
         if (!RestartOnNetworkChange && !force) return false;
+        await CloseExtrasAsync(_ => true);   // their connections went with the old network too
         foreach (var (id, s) in _sessions)
         {
             if (!_tunnels.TryGetValue(id, out var t) || !_sessions.TryRemove(new KeyValuePair<int, IBackendSession>(id, s))) continue;
@@ -287,7 +290,7 @@ public sealed class TunnelBackends : IAsyncDisposable
     /// </summary>
     public bool IsHelperProcess(int pid) =>
         pid != 0 && (SingBoxSession.RunningHelpers.ContainsKey(pid) || _sessions.Values.Any(s => s.ProcessId == pid) ||
-                     _draining.Keys.Any(s => s.ProcessId == pid));
+                     _extras.Keys.Any(s => s.ProcessId == pid) || _draining.Keys.Any(s => s.ProcessId == pid));
 
     // ------------------------------------------------------------------ use
 
@@ -457,6 +460,7 @@ public sealed class TunnelBackends : IAsyncDisposable
         var now = DateTime.UtcNow;
         foreach (var (old, d) in _draining)
             if ((now >= d.Until || !old.IsAlive) && _draining.TryRemove(old, out _)) await old.DisposeAsync();
+        await MonitorExtrasAsync(now);
         foreach (var (id, t) in _tunnels)
         {
             var h = HealthOf(id);
@@ -645,8 +649,12 @@ public sealed class TunnelBackends : IAsyncDisposable
         }
     }
 
+    /// <summary>Starts sessions instead of the real clients (tests only).</summary>
+    internal Func<Tunnel, string, CancellationToken, Task<IBackendSession>>? SessionFactory { get; set; }
+
     private async Task<IBackendSession> StartSessionAsync(Tunnel t, string fp, CancellationToken ct)
     {
+        if (SessionFactory is { } make) return await make(t, fp, ct);
         TunnelTransport.Resolver Resolver = ResolveServerAsync;
         if (t.Type != TunnelType.Ssh) return await StartAsync(new SingBoxSession(t, fp, SingBoxPath, Resolver, Log), ct);
 
@@ -717,6 +725,7 @@ public sealed class TunnelBackends : IAsyncDisposable
             if (current.TryGetValue(id, out var t) && t.Enabled && Fingerprint(t) == s.Fingerprint) continue;
             if (_sessions.TryRemove(new KeyValuePair<int, IBackendSession>(id, s))) await s.DisposeAsync();
         }
+        await CloseExtrasAsync(x => !(current.TryGetValue(x.TunnelId, out var t) && t.Enabled && Fingerprint(t) == x.Session.Fingerprint));
         foreach (var (old, d) in _draining)
         {
             if (current.TryGetValue(d.TunnelId, out var t) && t.Enabled && Fingerprint(t) == old.Fingerprint) continue;
@@ -744,6 +753,7 @@ public sealed class TunnelBackends : IAsyncDisposable
         try { await _monitor; } catch { /* stopping */ }
         foreach (var s in _sessions.Values) await s.DisposeAsync();
         _sessions.Clear();
+        await CloseExtrasAsync(_ => true);
         foreach (var s in _draining.Keys) await s.DisposeAsync();
         _draining.Clear();
     }

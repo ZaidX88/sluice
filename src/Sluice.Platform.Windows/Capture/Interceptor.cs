@@ -369,7 +369,9 @@ public sealed class Interceptor : ITrafficCapture
         }
         else Interlocked.Increment(ref _ownerFromSniff);
 
-        if (pid == Environment.ProcessId) return (false, pid);
+        // Sluice's own connections and its helpers' (sing-box's connection to the tunnel server) go out untouched, as on
+        // Linux: relaying the one connection that carries a whole tunnel adds a hop that can stall all of it (#380).
+        if (pid == Environment.ProcessId || _engine.Backends.IsHelperProcess(pid)) return (false, pid);
 
         // DNS over TCP (fallback for large answers, or a browser's own resolver) goes to the local network's
         // resolver: never into a tunnel, whose server cannot reach this LAN. UDP DNS is answered locally.

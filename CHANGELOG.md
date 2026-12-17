@@ -37,6 +37,8 @@ are **Unreleased** together with the coming version's section, with the install 
 
 ### Fixed
 
+- Windows: with "handle direct connections" on, the tunnel helper's own connection to the tunnel server is no longer
+  captured and relayed through Sluice; it goes straight out, as on Linux (#380).
 - Windows: a captured connection that stays idle for more than 10 minutes (an SSH session without keepalive, a pooled
   database connection) is no longer cut; it keeps working through its tunnel however long it is quiet (#227).
 - A program that uses Sluice's local SOCKS5 server and looks names up itself (`curl --socks5`) is no longer reset

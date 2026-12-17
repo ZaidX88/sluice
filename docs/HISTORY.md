@@ -523,3 +523,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   connection, so on a lossy link one lost packet stalled all of them (head-of-line blocking). A second session to the
   same server now starts when the first is loaded, and new connections go to the cheaper one (power of two choices,
   peak-EWMA open time × open connections). `SessionPool.cs`, `TunnelBackends.AcquireAsync`, `PooledTcpClient`.
+- Helper flows on Windows (2026-12-17, #380): with `HandleDirectConnections` on, `Interceptor.Decide` redirected the
+  sing-box helper's connection to the tunnel server into the relay (rule "Tunnel helper", Direct), so the one TCP
+  connection carrying a whole SSH tunnel went through Sluice. It now passes helper flows like Sluice's own, as
+  `LinuxCapture.DecideTcp` always did.

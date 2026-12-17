@@ -530,3 +530,7 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   `BackOffAsync`) when an extra session fails or dies or an urgent check fails while one is open; `DrainTime` 0;
   `StallTime` (30 s) counts only new connections (`NoteOpened`) and working checks; `BusyGrace` is back for scheduled
   checks; `ProbeTimeoutMax` 12 s.
+- Helper flows on Windows (2026-12-17, #380): with `HandleDirectConnections` on, `Interceptor.Decide` redirected the
+  sing-box helper's connection to the tunnel server into the relay (rule "Tunnel helper", Direct), so the one TCP
+  connection carrying a whole SSH tunnel went through Sluice. It now passes helper flows like Sluice's own, as
+  `LinuxCapture.DecideTcp` always did.

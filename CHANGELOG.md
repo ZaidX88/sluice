@@ -41,6 +41,8 @@ are **Unreleased** together with the coming version's section, with the install 
   server fails or makes connections hang, Sluice goes back to one session for 30 minutes; it restarts a session as
   soon as no new connection got through it for 30 s (connections still trickling data over it no longer keep a stuck
   one), and no longer counts a check slower than apps wait as a working tunnel (#379).
+- Windows: with "handle direct connections" on, the tunnel helper's own connection to the tunnel server is no longer
+  captured and relayed through Sluice; it goes straight out, as on Linux (#380).
 - Windows: a captured connection that stays idle for more than 10 minutes (an SSH session without keepalive, a pooled
   database connection) is no longer cut; it keeps working through its tunnel however long it is quiet (#227).
 - A program that uses Sluice's local SOCKS5 server and looks names up itself (`curl --socks5`) is no longer reset

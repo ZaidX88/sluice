@@ -59,7 +59,8 @@ test target). Through a saturated SSH tunnel opening a new channel takes longer,
 
 **Fix:** a failed check is ignored while the tunnel delivered data within `TunnelBackends.BusyGrace` (10 s); the relay
 calls `TunnelBackends.NoteData` as data arrives. Live test: `BusyTunnel_FailedCheck_IsNotRestarted`. Widened in #362:
-`BusyGrace` became `StallTime` (60 s), and a working check counts as traffic too (see §3a).
+a restart also needs `StallTime` (30 s) with no new connection and no working check, and `BusyGrace` applies to scheduled
+checks only (see §3a, #379).
 
 ## 3a. Health checks restart a slow but working tunnel on a weak link — fixed (#362)
 
@@ -76,6 +77,16 @@ after 5 failed attempts Sluice gave up.
 address is used when its name cannot be resolved; only a refused login stops the retries. Tests:
 `TunnelHealthTests`, `SlowTunnel_FailedChecks_WithinStallTime_AreNotRestarted`,
 `OneSlowTarget_DoesNotStartAnUrgentCheck_TwoDo`, `ReplacedSession_Drains_ThenCloses`.
+
+**Follow-up (#379, 2026-12-17):** in daily use the tunnel then stalled for minutes. Every second SSH session (#369, and
+the 90 s drain) made new channels through both sessions hang; data trickling over old channels kept a stuck session
+past 5 failed checks; and a check could pass after ~45 s while apps gave up at 20 s. On a good link, though, two
+sessions halved request times (live A/B, p50 1.4 s vs 3 s), so the pool stays at 2 and **backs off** to one session
+for 30 min (`FailedSessionWait`) when an extra session fails or dies, or an urgent check fails while one is open.
+Also `DrainTime` 0, `StallTime` 30 s counting only new connections (`NoteOpened`) and working checks, `BusyGrace`
+(10 s) for scheduled checks only, `ProbeTimeoutMax` 12 s. Tests:
+`UrgentCheck_FailsWhileOldConnectionsCarryData_Restarts`, `A_failed_extra_session_keeps_the_tunnel_to_one_for_a_while`,
+`Backing_off_ends_after_its_wait`.
 
 ## 4. Browsers' own Secure DNS bypasses Sluice's DNS — owner's decision
 

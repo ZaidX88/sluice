@@ -90,14 +90,20 @@ UDP of tunneled apps goes through `UdpFlows` (`WinDivertUdp`).
   15–60 ms of CPU per MB.
 
 **Tunnel health checks** (`TunnelBackends`): a connected tunnel is checked every 30 s by opening a test connection
-through it (`ProbeTimeout` 6 s, growing to 4 × recent working checks up to 30 s on a slow link, half per target). Two
-failed checks in a row (or one after connections to two different targets failed) restart it, but **only once nothing
-got through it for 60 s** (`StallTime`: no data, no working check; the relay calls `NoteData`): a weak link or a tunnel
-filled by a download can take longer than the check allows to open a new channel, and restarting it would reset every
-connection through it (#362). A replaced session drains for 90 s; a server name that cannot be resolved during a
-reconnect uses its last good address; only a login the server refuses stops the retries. An SSH tunnel runs a second
-session to its server when the first carries 4 connections or a large transfer, and new connections go to the less
-loaded one, so one lost packet no longer stalls every connection (#369; setting `sessions`, 1–4, default 2).
+through it (`ProbeTimeout` 6 s, growing to 4 × recent working checks up to 12 s on a slow link, half per target). Two
+failed checks in a row (or one after connections to two different targets failed) restart it, but **only once no new
+connection got through it for 30 s** (`StallTime`: no connection opened, no working check; the connector calls
+`NoteOpened`): a weak link can take longer than the check allows to open a new channel yet still open connections,
+and restarting it would reset every connection through it (#362). Data on open connections (`NoteData`) keeps it only
+on scheduled checks, for 10 s (`BusyGrace`, a download filling it): a broken SSH session can keep old channels
+trickling while no new one opens (#379). A replaced session is closed before the new one logs in (`DrainTime` 0); a server name that cannot be resolved during a
+reconnect uses its last good address; only a login the server refuses stops the retries. An SSH tunnel can run a
+second session to its server when the first carries 4 connections or a large transfer, and new connections go to the
+less loaded one, so one lost packet no longer stalls every connection (#369; setting `sessions`, 1–4, default 2).
+Where the second session hurts (on a phone's hotspot a second login made new channels through both hang), the pool
+**backs off to one session for 30 min** (`FailedSessionWait`) when a second session is closed after failed
+connections or loses its connection, or when real connections got no answer and a check failed while it was open
+(#379).
 
 **Linux** (`src/Sluice.Platform.Linux/Capture/`):
 

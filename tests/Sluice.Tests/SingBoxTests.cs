@@ -728,6 +728,7 @@ public class LiveSingBoxTests : IAsyncLifetime
         await using var b = FastBackends();
         b.HealthInterval = TimeSpan.FromSeconds(1);
         b.StallTime = TimeSpan.FromSeconds(3);
+        b.BusyGrace = TimeSpan.FromSeconds(3);
         var log = new List<string>();
         b.Log = m => { lock (log) log.Add(m); };
         var t = TrojanTunnel();
@@ -779,6 +780,38 @@ public class LiveSingBoxTests : IAsyncLifetime
         }
         await WaitForState(b, t.Id, SessionState.Connected, 20);   // the same session, responding again
         lock (seen) Assert.DoesNotContain(SessionState.Reconnecting, seen);
+    }
+
+    /// <summary>
+    /// A broken SSH-like session keeps old connections trickling while no new one opens. Data on old connections must
+    /// not keep it once real connections got no answer and the urgent check failed too: it is restarted.
+    /// </summary>
+    [Fact]
+    public async Task UrgentCheck_FailsWhileOldConnectionsCarryData_Restarts()
+    {
+        if (!Enabled) return;
+        await using var b = FastBackends();
+        b.StallTime = TimeSpan.FromSeconds(2);
+        var t = TrojanTunnel();
+        var profile = Profile.CreateDefault();
+        profile.Tunnels.Add(t);
+        await b.PruneAsync(profile);
+        await b.GetLocalSocksAsync(t, default);
+        await Task.Delay(2500);                                      // the start's working check is older than StallTime
+
+        using (new Frozen(_server!))
+        {
+            b.NoteData(t.Id);
+            b.ReportProblem(t.Id, "a connection to a.example:443 got no answer within 20 s", "a.example");
+            var until = DateTime.UtcNow.AddSeconds(20);
+            while (DateTime.UtcNow < until && b.GetStatus(t.Id).State != SessionState.Reconnecting)
+            {
+                b.NoteData(t.Id);                                    // old connections still deliver data
+                await Task.Delay(200);
+            }
+            Assert.Equal(SessionState.Reconnecting, b.GetStatus(t.Id).State);
+        }
+        await WaitForState(b, t.Id, SessionState.Connected, 30);
     }
 
     /// <summary>One site that does not answer is not a broken tunnel (#362): only a second target starts a check.</summary>

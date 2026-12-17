@@ -257,6 +257,7 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
                 await ProxyHandshake.ConnectAsync(stream, hops[i], nextHost, nextPort, cts.Token);
             }
             use?.Opened(Stopwatch.GetElapsedTime(started));
+            if (session is not null) backends?.NoteOpened(session.Id);   // the tunnel opens new connections: it works
             return client;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -276,6 +277,7 @@ public sealed class TunnelConnector(Profile profile, Tunnels.TunnelBackends? bac
             // The tunnel answered (the target refused or can't be reached from its server): the session works.
             client.Dispose();
             use?.Opened(Stopwatch.GetElapsedTime(started));
+            if (session is not null) backends?.NoteOpened(session.Id);
             use?.Dispose();
             throw;
         }

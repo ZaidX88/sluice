@@ -137,6 +137,55 @@ public class SessionPoolTests
         Assert.True(made[0].Alive);                                // the main session stays
     }
 
+    /// <summary>
+    /// #379: a second session closed after failed connections means it hurts on this link: the tunnel keeps to one
+    /// session for FailedSessionWait, however loaded, instead of logging in again and again.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_extra_session_keeps_the_tunnel_to_one_for_a_while()
+    {
+        var (b, made) = Backends();
+        await using var _ = b;
+        var backedOff = 0;
+        b.PoolChanged += (_, _, why) => { if (why == "backed off") Interlocked.Increment(ref backedOff); };
+        var uses = new List<SessionUse>();
+        for (var i = 0; i < 3; i++) uses.Add(await b.AcquireAsync(Ssh, default));
+        await WaitFor(() => b.ExtraCount(Ssh.Id) == 1);
+
+        var extra = await b.AcquireAsync(Ssh, default);
+        Assert.Equal(made[1].Server.Port, extra.EndPoint.Port);
+        for (var i = 0; i < 3; i++) extra.Failed(TimeSpan.FromSeconds(20));   // 3 opens in a row got no answer
+        extra.Dispose();
+        await b.MonitorOnceAsync();
+        Assert.Equal(1, Volatile.Read(ref backedOff));
+        Assert.Equal(0, b.ExtraCount(Ssh.Id));
+        Assert.False(made[1].Alive);
+
+        for (var i = 0; i < 6; i++) uses.Add(await b.AcquireAsync(Ssh, default));   // loaded again: still one
+        await Task.Delay(200);
+        Assert.Equal(2, made.Count);
+        Assert.Equal(0, b.ExtraCount(Ssh.Id));
+        foreach (var u in uses) u.Dispose();
+    }
+
+    /// <summary>After FailedSessionWait the pool may grow again (the link may have changed).</summary>
+    [Fact]
+    public async Task Backing_off_ends_after_its_wait()
+    {
+        var (b, made) = Backends();
+        await using var _ = b;
+        b.FailedSessionWait = TimeSpan.FromMilliseconds(300);
+        await b.BackOffAsync(Ssh, "test");
+        var uses = new List<SessionUse>();
+        for (var i = 0; i < 4; i++) uses.Add(await b.AcquireAsync(Ssh, default));
+        await Task.Delay(150);
+        Assert.Equal(0, b.ExtraCount(Ssh.Id));                    // backing off
+        await Task.Delay(300);
+        uses.Add(await b.AcquireAsync(Ssh, default));
+        await WaitFor(() => b.ExtraCount(Ssh.Id) == 1);           // grows again
+        foreach (var u in uses) u.Dispose();
+    }
+
     [Fact]
     public async Task One_session_setting_keeps_a_single_session()
     {

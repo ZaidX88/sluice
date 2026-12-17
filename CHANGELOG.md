@@ -30,13 +30,17 @@ are **Unreleased** together with the coming version's section, with the install 
 - A slow tunnel or DNS server no longer holds connections up: when a redundancy chain's tunnel or the public DNS
   server takes longer than it usually does, Sluice also tries the next one and uses whichever answers first; a
   chain's tunnel that lost goes last for the chain's recheck time (a minute by default) (#371).
-- An SSH tunnel now opens a second session to its server when it is busy (several connections or a large download)
-  and spreads new connections over both, so on a lossy link one lost packet no longer holds up every site and
-  download at once. It uses the same login and server; a tunnel's `sessions` setting (1 to 4) changes the number
-  (#369).
+- An SSH tunnel can open a second session to its server when it is busy (several connections or a large download)
+  and spread new connections over both, so on a lossy link one lost packet no longer holds up every site and
+  download at once. It uses the same login and server; it is off by default (some servers and links stall both
+  sessions) and a tunnel's `sessions` setting (1 to 4) turns it on (#369, #379).
 
 ### Fixed
 
+- An SSH tunnel on a weak link no longer stops passing new connections for minutes: Sluice keeps one session to the
+  server instead of opening a second one, restarts a session as soon as no new connection got through it for 30 s
+  (connections still trickling data over it no longer keep a stuck one), and no longer counts a check slower than
+  apps wait as a working tunnel (#379).
 - Windows: a captured connection that stays idle for more than 10 minutes (an SSH session without keepalive, a pooled
   database connection) is no longer cut; it keeps working through its tunnel however long it is quiet (#227).
 - A program that uses Sluice's local SOCKS5 server and looks names up itself (`curl --socks5`) is no longer reset

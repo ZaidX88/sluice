@@ -523,3 +523,8 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   connection, so on a lossy link one lost packet stalled all of them (head-of-line blocking). A second session to the
   same server now starts when the first is loaded, and new connections go to the cheaper one (power of two choices,
   peak-EWMA open time × open connections). `SessionPool.cs`, `TunnelBackends.AcquireAsync`, `PooledTcpClient`.
+- SSH stalls after #362/#369 (2026-12-17, #379): on the owner's hotspot each second SSH session to the same server
+  (the pool's, or the 90 s drain's) made new channels through both hang; trickling data on old channels kept a stuck
+  session; checks could pass after ~45 s. `SshSessions` and `DrainTime` now default to one session and no drain,
+  `StallTime` (30 s) counts only new connections (`NoteOpened`) and working checks, `BusyGrace` is back for scheduled
+  checks, `ProbeTimeoutMax` 12 s.

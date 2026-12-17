@@ -143,12 +143,13 @@ public sealed partial class TunnelBackends
     private readonly ConcurrentDictionary<int, PoolState> _pools = new();
 
     /// <summary>
-    /// Most sessions per SSH tunnel (1 = one, as before; at most 4). All go to the same server and log in the same
-    /// way, so the exit address doesn't change. A tunnel's own setting "sessions" overrides it. On a lossy link every
-    /// connection through one SSH session waits whenever one packet is lost (head-of-line blocking); spreading them
-    /// over two cuts that wait.
+    /// Most sessions per SSH tunnel (1 = one; at most 4). All go to the same server and log in the same way, so the
+    /// exit address doesn't change. A tunnel's own setting "sessions" overrides it. On a lossy link every connection
+    /// through one SSH session waits whenever one packet is lost (head-of-line blocking); spreading them over two cuts
+    /// that wait. One by default: live on a phone's hotspot, every second login to the same server made new channels
+    /// through both sessions hang, and the tunnel stopped working until it was restarted with one.
     /// </summary>
-    public int SshSessions { get; set; } = 2;
+    public int SshSessions { get; set; } = 1;
 
     /// <summary>Another session starts only when every running one carries at least this many connections (or a
     /// large transfer).</summary>

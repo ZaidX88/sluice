@@ -40,9 +40,11 @@ public sealed record SessionStatus(SessionState State, string? Detail, DateTime 
 ///  - sessions start on first use (or when capture starts, for the rules' tunnels) and are reused;
 ///  - connections hold a lease; a session without leases and unused for <see cref="IdleTimeout"/> is stopped;
 ///  - a connected session is health-checked every <see cref="HealthInterval"/>. One that dies is reconnected at once;
-///    one whose checks fail is restarted only when nothing (no data, no check) got through it for <see cref="StallTime"/>:
-///    on a weak link a slow tunnel still works, and a restart would reset every connection and log in again over
-///    the same bad link (#362). The replaced session keeps serving its open connections for <see cref="DrainTime"/>;
+///    one whose checks fail is restarted only when no new connection and no check got through it for
+///    <see cref="StallTime"/>: on a weak link a slow tunnel still opens connections, and a restart would reset every
+///    connection and log in again over the same bad link (#362). Data on connections already open does not count: a
+///    broken SSH session can keep old channels trickling while no new one opens. The replaced session is closed at once
+///    unless <see cref="DrainTime"/> is set: two logins at a time made the SSH server cut both;
 ///  - a session that cannot start is retried with growing delays while it is wanted. A login the server refuses
 ///    stops after <see cref="MaxAttempts"/> attempts (state Failed) until the user checks or re-enables the tunnel;
 ///    network failures keep being retried at the longest delay;
@@ -65,6 +67,8 @@ public sealed partial class TunnelBackends : IAsyncDisposable
         public DateTime LastUrgentProbe;
         public long LastUseTicks = DateTime.UtcNow.Ticks;
         public long LastDataTicks;
+        /// <summary>Last time a new connection through the session completed its handshake.</summary>
+        public long LastOpenOkTicks;
         /// <summary>Last time a check through the session worked (or it started).</summary>
         public long LastProbeOkTicks;
         /// <summary>Average time a working check took (ms; 0 = none yet), for the check's timeout.</summary>
@@ -74,14 +78,26 @@ public sealed partial class TunnelBackends : IAsyncDisposable
     }
 
     /// <summary>
-    /// Failed health checks restart a running session only once nothing got through it for this long: no data and no
-    /// working check. A saturated tunnel (a download filling it) or a weak link can take longer than a check allows to
-    /// open a new channel, yet it is working; restarting it would reset every connection through it (#362).
+    /// Failed health checks restart a running session only once no new connection and no check got through it for
+    /// this long. A weak link can take longer than a check allows to open a new channel, yet still open connections;
+    /// restarting it would reset every connection through it (#362). Data on connections already open does not count:
+    /// a broken SSH session can keep old channels trickling while every new one hangs.
     /// </summary>
-    public TimeSpan StallTime { get; set; } = TimeSpan.FromSeconds(60);
+    public TimeSpan StallTime { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>A session replaced after failed checks keeps its open connections this long before it is closed.</summary>
-    public TimeSpan DrainTime { get; set; } = TimeSpan.FromSeconds(90);
+    /// <summary>
+    /// A failed scheduled check is ignored while data arrived through the tunnel this recently: a saturated tunnel (a
+    /// download filling it) can be too slow to open a check's channel. Not for an urgent check: real connections
+    /// failing to open outweigh data on old ones.
+    /// </summary>
+    public TimeSpan BusyGrace { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// A session replaced after failed checks keeps its open connections this long before it is closed. Zero by
+    /// default: a second login to the same SSH server while the first was still open got both cut (seen live), and a
+    /// session that failed its checks rarely carries anything useful.
+    /// </summary>
+    public TimeSpan DrainTime { get; set; } = TimeSpan.Zero;
 
     /// <summary>
     /// How many different targets must get no answer through a tunnel (within 30 s) before it is checked at once:
@@ -95,9 +111,18 @@ public sealed partial class TunnelBackends : IAsyncDisposable
         if (_health.TryGetValue(tunnelId, out var h)) Interlocked.Exchange(ref h.LastDataTicks, DateTime.UtcNow.Ticks);
     }
 
-    /// <summary>How long ago data or a working check last went through the tunnel.</summary>
+    /// <summary>A new connection through <paramref name="tunnelId"/> completed its handshake (called by the connector; cheap).</summary>
+    public void NoteOpened(int tunnelId)
+    {
+        if (_health.TryGetValue(tunnelId, out var h)) Interlocked.Exchange(ref h.LastOpenOkTicks, DateTime.UtcNow.Ticks);
+    }
+
+    /// <summary>How long ago a new connection or a check last got through the tunnel.</summary>
     private static TimeSpan Quiet(TunnelHealth h) =>
-        TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Math.Max(Interlocked.Read(ref h.LastDataTicks), Interlocked.Read(ref h.LastProbeOkTicks)));
+        TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Math.Max(Interlocked.Read(ref h.LastOpenOkTicks), Interlocked.Read(ref h.LastProbeOkTicks)));
+
+    private bool Busy(TunnelHealth h) =>
+        DateTime.UtcNow.Ticks - Interlocked.Read(ref h.LastDataTicks) < BusyGrace.Ticks;
 
 
     private readonly ConcurrentDictionary<int, IBackendSession> _sessions = new();
@@ -234,8 +259,11 @@ public sealed partial class TunnelBackends : IAsyncDisposable
     /// </summary>
     public TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(6);
 
-    /// <summary>The longest a health check may take however slow the link is.</summary>
-    public TimeSpan ProbeTimeoutMax { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// The longest a health check may take however slow the link is. Kept well below the connector's 20 s: a check
+    /// that needs longer than real connections may wait does not show a working tunnel.
+    /// </summary>
+    public TimeSpan ProbeTimeoutMax { get; set; } = TimeSpan.FromSeconds(12);
 
     /// <summary>How often a connected session is checked by opening a test connection through it (Zero = never).</summary>
     public TimeSpan HealthInterval { get; set; } = TimeSpan.FromSeconds(30);
@@ -545,24 +573,25 @@ public sealed partial class TunnelBackends : IAsyncDisposable
             }
             h.ProbeFailures++;
             var quiet = Quiet(h);
-            // Restart only a tunnel nothing got through for a while: data or a working check within StallTime means it
-            // works, only slowly (a weak link, or a download filling it). A failure seen by a real connection plus a
-            // failed check is enough evidence; a scheduled check also needs a second failure a few seconds later.
-            if (quiet < StallTime || (!urgent && h.ProbeFailures < 2))
+            var busy = Busy(h);
+            // Restart only a tunnel no new connection got through for a while: a connection or a working check within
+            // StallTime means it works, only slowly (a weak link). A scheduled check also needs a second failure a few
+            // seconds later, and is ignored while data arrives (a download filling the tunnel). An urgent check
+            // follows real connections that got no answer: then data on old connections does not save it.
+            if (quiet < StallTime || (!urgent && (h.ProbeFailures < 2 || busy)))
             {
-                var busy = Interlocked.Read(ref h.LastDataTicks) > DateTime.UtcNow.Ticks - TimeSpan.FromSeconds(10).Ticks;
-                if (busy)
+                if (busy && !urgent)
                     Log($"{t.Type.DisplayName()} {t}: health check timed out ({timeout.TotalSeconds:F0} s), but the tunnel is still delivering data (busy); keeping it");
                 else
                 {
                     Log($"{t.Type.DisplayName()} {t}: health check failed ({h.ProbeFailures} in a row, {timeout.TotalSeconds:F0} s); " +
-                        $"last traffic {quiet.TotalSeconds:F0} s ago, restart after {StallTime.TotalSeconds:F0} s without any");
+                        $"last new connection or check through it {quiet.TotalSeconds:F0} s ago, restart after {StallTime.TotalSeconds:F0} s without any");
                     SetStatus(t, SessionState.NotResponding, "health check failed; checking again");
                 }
                 h.LastProbe = DateTime.UtcNow - HealthInterval + TimeSpan.FromSeconds(5);
                 return;
             }
-            Log($"{t.Type.DisplayName()} {t}: health check failed ({h.ProbeFailures} in a row), nothing through it for {quiet.TotalSeconds:F0} s");
+            Log($"{t.Type.DisplayName()} {t}: health check failed ({h.ProbeFailures} in a row), no new connection through it for {quiet.TotalSeconds:F0} s; restarting");
             if (_sessions.TryRemove(new KeyValuePair<int, IBackendSession>(t.Id, s)))
             {
                 // Connections still open through it may yet work: let them finish while a new session starts.

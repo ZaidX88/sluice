@@ -33,6 +33,7 @@ public class SessionPoolTests
         {
             VerifyOnStart = false,
             HealthInterval = TimeSpan.Zero,
+            SshSessions = 2,                                       // the pool's mechanics; the default is 1
             ConnectionsBeforeNewSession = 2,
             SessionFactory = (_, fp, _) =>
             {
@@ -135,6 +136,22 @@ public class SessionPoolTests
         Assert.Equal(0, b.ExtraCount(Ssh.Id));
         Assert.False(made[1].Alive);
         Assert.True(made[0].Alive);                                // the main session stays
+    }
+
+    /// <summary>One SSH login per tunnel unless a tunnel asks for more: a second login to the same server made both hang live.</summary>
+    [Fact]
+    public async Task By_default_a_tunnel_keeps_a_single_session()
+    {
+        await using (var plain = new TunnelBackends()) Assert.Equal(1, plain.SshSessions);
+        var (b, made) = Backends();
+        await using var _ = b;
+        b.SshSessions = 1;
+        var t = new Tunnel { Id = 9, Type = TunnelType.Ssh, Address = "ssh.example", Port = 22, Username = "alice" };
+        var uses = new List<SessionUse>();
+        for (var i = 0; i < 6; i++) uses.Add(await b.AcquireAsync(t, default));
+        await Task.Delay(200);
+        Assert.Single(made);
+        foreach (var u in uses) u.Dispose();
     }
 
     [Fact]

@@ -33,7 +33,6 @@ public class SessionPoolTests
         {
             VerifyOnStart = false,
             HealthInterval = TimeSpan.Zero,
-            SshSessions = 2,                                       // the pool's mechanics; the default is 1
             ConnectionsBeforeNewSession = 2,
             SessionFactory = (_, fp, _) =>
             {
@@ -138,19 +137,52 @@ public class SessionPoolTests
         Assert.True(made[0].Alive);                                // the main session stays
     }
 
-    /// <summary>One SSH login per tunnel unless a tunnel asks for more: a second login to the same server made both hang live.</summary>
+    /// <summary>
+    /// #379: a second session closed after failed connections means it hurts on this link: the tunnel keeps to one
+    /// session for FailedSessionWait, however loaded, instead of logging in again and again.
+    /// </summary>
     [Fact]
-    public async Task By_default_a_tunnel_keeps_a_single_session()
+    public async Task A_failed_extra_session_keeps_the_tunnel_to_one_for_a_while()
     {
-        await using (var plain = new TunnelBackends()) Assert.Equal(1, plain.SshSessions);
         var (b, made) = Backends();
         await using var _ = b;
-        b.SshSessions = 1;
-        var t = new Tunnel { Id = 9, Type = TunnelType.Ssh, Address = "ssh.example", Port = 22, Username = "alice" };
+        var backedOff = 0;
+        b.PoolChanged += (_, _, why) => { if (why == "backed off") Interlocked.Increment(ref backedOff); };
         var uses = new List<SessionUse>();
-        for (var i = 0; i < 6; i++) uses.Add(await b.AcquireAsync(t, default));
+        for (var i = 0; i < 3; i++) uses.Add(await b.AcquireAsync(Ssh, default));
+        await WaitFor(() => b.ExtraCount(Ssh.Id) == 1);
+
+        var extra = await b.AcquireAsync(Ssh, default);
+        Assert.Equal(made[1].Server.Port, extra.EndPoint.Port);
+        for (var i = 0; i < 3; i++) extra.Failed(TimeSpan.FromSeconds(20));   // 3 opens in a row got no answer
+        extra.Dispose();
+        await b.MonitorOnceAsync();
+        Assert.Equal(1, Volatile.Read(ref backedOff));
+        Assert.Equal(0, b.ExtraCount(Ssh.Id));
+        Assert.False(made[1].Alive);
+
+        for (var i = 0; i < 6; i++) uses.Add(await b.AcquireAsync(Ssh, default));   // loaded again: still one
         await Task.Delay(200);
-        Assert.Single(made);
+        Assert.Equal(2, made.Count);
+        Assert.Equal(0, b.ExtraCount(Ssh.Id));
+        foreach (var u in uses) u.Dispose();
+    }
+
+    /// <summary>After FailedSessionWait the pool may grow again (the link may have changed).</summary>
+    [Fact]
+    public async Task Backing_off_ends_after_its_wait()
+    {
+        var (b, made) = Backends();
+        await using var _ = b;
+        b.FailedSessionWait = TimeSpan.FromMilliseconds(300);
+        await b.BackOffAsync(Ssh, "test");
+        var uses = new List<SessionUse>();
+        for (var i = 0; i < 4; i++) uses.Add(await b.AcquireAsync(Ssh, default));
+        await Task.Delay(150);
+        Assert.Equal(0, b.ExtraCount(Ssh.Id));                    // backing off
+        await Task.Delay(300);
+        uses.Add(await b.AcquireAsync(Ssh, default));
+        await WaitFor(() => b.ExtraCount(Ssh.Id) == 1);           // grows again
         foreach (var u in uses) u.Dispose();
     }
 

@@ -99,8 +99,11 @@ on scheduled checks, for 10 s (`BusyGrace`, a download filling it): a broken SSH
 trickling while no new one opens (#379). A replaced session is closed before the new one logs in (`DrainTime` 0); a server name that cannot be resolved during a
 reconnect uses its last good address; only a login the server refuses stops the retries. An SSH tunnel can run a
 second session to its server when the first carries 4 connections or a large transfer, and new connections go to the
-less loaded one, so one lost packet no longer stalls every connection (#369; setting `sessions`, 1–4, **default 1**:
-on a phone's hotspot every second login made new channels through both sessions hang, #379).
+less loaded one, so one lost packet no longer stalls every connection (#369; setting `sessions`, 1–4, default 2).
+Where the second session hurts (on a phone's hotspot a second login made new channels through both hang), the pool
+**backs off to one session for 30 min** (`FailedSessionWait`) when a second session is closed after failed
+connections or loses its connection, or when real connections got no answer and a check failed while it was open
+(#379).
 
 **Linux** (`src/Sluice.Platform.Linux/Capture/`):
 

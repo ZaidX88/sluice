@@ -143,13 +143,12 @@ public sealed partial class TunnelBackends
     private readonly ConcurrentDictionary<int, PoolState> _pools = new();
 
     /// <summary>
-    /// Most sessions per SSH tunnel (1 = one; at most 4). All go to the same server and log in the same way, so the
-    /// exit address doesn't change. A tunnel's own setting "sessions" overrides it. On a lossy link every connection
-    /// through one SSH session waits whenever one packet is lost (head-of-line blocking); spreading them over two cuts
-    /// that wait. One by default: live on a phone's hotspot, every second login to the same server made new channels
-    /// through both sessions hang, and the tunnel stopped working until it was restarted with one.
+    /// Most sessions per SSH tunnel (1 = one, as before; at most 4). All go to the same server and log in the same
+    /// way, so the exit address doesn't change. A tunnel's own setting "sessions" overrides it. On a lossy link every
+    /// connection through one SSH session waits whenever one packet is lost (head-of-line blocking); spreading them
+    /// over two cuts that wait. Where a second session hurts instead, the pool backs off (<see cref="FailedSessionWait"/>).
     /// </summary>
-    public int SshSessions { get; set; } = 1;
+    public int SshSessions { get; set; } = 2;
 
     /// <summary>Another session starts only when every running one carries at least this many connections (or a
     /// large transfer).</summary>
@@ -163,6 +162,29 @@ public sealed partial class TunnelBackends
 
     /// <summary>How long a server that refused another session isn't asked again.</summary>
     public TimeSpan RefusedSessionWait { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// How long a tunnel keeps to one session after a second one went wrong: it was closed after failed connections
+    /// or lost its connection, or real connections got no answer and a check failed while it was open (#379). Live on a
+    /// phone's hotspot a second login made new channels through both sessions hang; on a good link it helps.
+    /// </summary>
+    public TimeSpan FailedSessionWait { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Keep <paramref name="t"/> to one session for <see cref="FailedSessionWait"/> and close its extra sessions now.
+    /// </summary>
+    internal async Task BackOffAsync(Tunnel t, string why)
+    {
+        var pool = _pools.GetOrAdd(t.Id, _ => new PoolState());
+        pool.Cap = 1;
+        pool.CapUntil = DateTime.UtcNow + FailedSessionWait;
+        var closed = 0;
+        foreach (var (s, slot) in _extras)
+            if (slot.TunnelId == t.Id && _extras.TryRemove(s, out _)) { await s.DisposeAsync(); closed++; }
+        Log($"{t.Type.DisplayName()} {t}: {why}; using one session for {FailedSessionWait.TotalMinutes:F0} min" +
+            (closed > 0 ? $" (closed {closed} extra)" : ""));
+        PoolChanged?.Invoke(t, 1, "backed off");
+    }
 
     /// <summary>A session raised (tunnel, sessions now, why); for logs and tests.</summary>
     internal event Action<Tunnel, int, string>? PoolChanged;
@@ -282,6 +304,9 @@ public sealed partial class TunnelBackends
             if (drain && DrainTime > TimeSpan.Zero) _draining[s] = (slot.TunnelId, now + DrainTime);
             else await s.DisposeAsync();
             if (t is not null) Log($"{t.Type.DisplayName()} {t}: extra session closed ({why})");
+            // A second session that failed or died: on this link it hurts more than it helps (#379).
+            if (t is not null && (why == "connection lost" || why.StartsWith("3 connections")))
+                await BackOffAsync(t, $"a second session {(why == "connection lost" ? "lost its connection" : "failed")}");
         }
     }
 

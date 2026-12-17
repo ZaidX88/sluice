@@ -572,6 +572,9 @@ public sealed partial class TunnelBackends : IAsyncDisposable
                 return;
             }
             h.ProbeFailures++;
+            // Real connections got no answer and the check failed while a second session runs: both often hang
+            // together on a weak link (#379). Back to one session before deciding on a restart.
+            if (urgent && ExtraCount(t.Id) > 0) await BackOffAsync(t, "connections got no answer while a second session was open");
             var quiet = Quiet(h);
             var busy = Busy(h);
             // Restart only a tunnel no new connection got through for a while: a connection or a working check within

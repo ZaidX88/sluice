@@ -37,6 +37,10 @@ are **Unreleased** together with the coming version's section, with the install 
 
 ### Fixed
 
+- Through a tunnel whose server can't reach the public DNS (a company or campus server that filters its own
+  traffic), sites no longer wait 2 seconds for a name lookup again and again: Sluice stops asking it there for longer
+  each time it fails (15 seconds, then 1, 4 and 16 minutes, up to 30), and while it hasn't answered yet, other sites
+  don't wait for it (#386).
 - An SSH tunnel on a weak link no longer stops passing new connections for minutes: when a second session to the
   server fails or makes connections hang, Sluice goes back to one session for 30 minutes; it restarts a session as
   soon as no new connection got through it for 30 s (connections still trickling data over it no longer keep a stuck

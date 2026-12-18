@@ -111,8 +111,9 @@ public sealed class RoutingEngine : IAsyncDisposable
             : $"{name} resolved by {ResolverName(url)} to {addr}");
         NameResolver.Raced += (name, slow, next, took) => Tracker.Write(LogLevel.Verbose,
             $"{name}: {ResolverName(slow)} slower than usual ({took.TotalSeconds:F1} s), also asking {ResolverName(next)}");
-        NameResolver.Failed += (url, route, error) => Tracker.Write(LogLevel.Normal,
-            $"{ResolverName(url)} can't be reached through {route} ({error}): names go to the tunnel by name for {NameResolver.FailedSkipTime.TotalSeconds:0} s");
+        NameResolver.Failed += (url, route, error, skip) => Tracker.Write(LogLevel.Normal,
+            $"{ResolverName(url)} can't be reached through {route} ({error}): names go to the tunnel by name for " +
+            (skip >= TimeSpan.FromMinutes(2) ? $"{skip.TotalMinutes:0} min" : $"{skip.TotalSeconds:0} s"));
         _nameCacheSave = new Timer(_ => SaveNameCache(), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
         Backends.StatusChanged += (t, st) =>
         {

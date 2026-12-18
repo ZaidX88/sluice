@@ -534,3 +534,11 @@ What was built, in order (each line is a branch merged into `main`; `git log --f
   sing-box helper's connection to the tunnel server into the relay (rule "Tunnel helper", Direct), so the one TCP
   connection carrying a whole SSH tunnel went through Sluice. It now passes helper flows like Sluice's own, as
   `LinuxCapture.DecideTcp` always did.
+- Public DNS through a tunnel that can't reach it (2026-12-19, #386): the local tunnel matrix (capture, SSH tunnel
+  whose server drops traffic to 1.1.1.1 and 8.8.8.8) showed 8 of 24 page loads over two minutes waiting the full 2 s
+  `NameLookupWait`: a failed server was skipped for a flat 15 s, then asked again, and every name before the first
+  10 s timeout waited too. `TunnelNameResolver` now multiplies the skip by 4 per failure in a row (`SkipFor`, up to
+  `FailedSkipMax` 30 min, reset by one answer through the route; `Failed` reports the skip) and doesn't ask a server
+  that hasn't answered through the route while a lookup there is over `UnprovenWait` (2 s) old (the next server still
+  is); once a skip ends, a server that failed and hasn't answered since is asked again in the background, without
+  waiting. Same run (SSH, VLESS, Hysteria2; public DNS, Cloudflare, Google): 1 of 24 waited, the first lookup.

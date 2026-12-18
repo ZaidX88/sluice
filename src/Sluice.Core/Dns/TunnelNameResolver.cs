@@ -28,7 +28,10 @@ public sealed class TunnelNameResolver : IDisposable
     private readonly ConcurrentDictionary<(string Url, string Name), Entry> _cache = new();
     private readonly ConcurrentDictionary<(string Url, string Name, string Route), Lazy<Task<Outcome>>> _inFlight = new();
     private readonly ConcurrentDictionary<(string Url, string Route), HttpClient> _clients = new();
-    private readonly ConcurrentDictionary<(string Url, string Route), (DateTime Until, bool TimedOut)> _failedUntil = new();
+    private readonly ConcurrentDictionary<(string Url, string Route), (DateTime Until, bool TimedOut, int Count)> _failedUntil = new();
+    // Servers that answered through a route since they last failed there, and since when an unanswered lookup is running.
+    private readonly ConcurrentDictionary<(string Url, string Route), bool> _proven = new();
+    private readonly ConcurrentDictionary<(string Url, string Route), long> _pendingSince = new();
     private readonly ConcurrentDictionary<string, RecentTimes> _answerTimes = new();
     private int _dirty;
     private volatile bool _disposed;
@@ -58,8 +61,18 @@ public sealed class TunnelNameResolver : IDisposable
     /// <summary>Certificate check; null = the system's. Only tests replace it.</summary>
     internal RemoteCertificateValidationCallback? CertificateCheck { get; set; }
 
-    /// <summary>How long a server that failed through a route is skipped for that route (names go by name meanwhile).</summary>
+    /// <summary>How long a server that failed through a route is first skipped for that route (names go by name
+    /// meanwhile). Each failure in a row skips it four times longer, up to <see cref="FailedSkipMax"/>; one answer
+    /// through the route starts again from this.</summary>
     public TimeSpan FailedSkipTime { get; set; } = TimeSpan.FromSeconds(15);   // short: one slow moment shouldn't turn it off for long
+
+    /// <summary>The longest a server that keeps failing through a route is skipped (one that the route's server can't
+    /// reach at all, e.g. a company server whose own traffic is filtered).</summary>
+    public TimeSpan FailedSkipMax { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>A server that hasn't answered through a route yet, with a lookup there running longer than this, isn't
+    /// asked for other names until it answers or fails: they go to the next server, or by name, without waiting.</summary>
+    public TimeSpan UnprovenWait { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>How long a server may take before the next one is asked too, until the route has enough recent
     /// answers to judge (then about their 95th percentile, between <see cref="RaceMin"/> and <see cref="RaceMax"/>).</summary>
@@ -79,9 +92,9 @@ public sealed class TunnelNameResolver : IDisposable
     /// <summary>A name looked up: the name, the server URL, the address (null = the server doesn't know it).</summary>
     public event Action<string, string, IPAddress?>? Resolved;
 
-    /// <summary>A server failed through a route (URL, route, error); it is skipped there for <see cref="FailedSkipTime"/>.
-    /// Raised once per failure, not for each lookup skipped meanwhile.</summary>
-    public event Action<string, string, string>? Failed;
+    /// <summary>A server failed through a route (URL, route, error, how long it is now skipped there; see
+    /// <see cref="FailedSkipTime"/>). Raised once per failure, not for each lookup skipped meanwhile.</summary>
+    public event Action<string, string, string, TimeSpan>? Failed;
 
     public int CacheCount => _cache.Count;
 
@@ -198,8 +211,23 @@ public sealed class TunnelNameResolver : IDisposable
             }
         }
         if (IsSkipped(url, routeKey, now, out var timedOut)) return Task.FromResult(new Outcome(false, null, timedOut));
+        // Not proven through this route and already overdue there: don't wait for it with another name. Not a
+        // timeout, so the next server is still asked (one that does answer through this route).
+        if (!_inFlight.ContainsKey((url, name, routeKey)) && IsOverdue(url, routeKey))
+            return Task.FromResult(new Outcome(false, null));
+        // Failed through this route and not answered there since: try again in the background, without waiting. An
+        // answer makes it proven, and the names after it wait for it again.
+        if (!_proven.ContainsKey((url, routeKey)) && _failedUntil.ContainsKey((url, routeKey)))
+        {
+            _ = Start(name, url, routeKey, open);
+            return Task.FromResult(new Outcome(false, null));
+        }
         return Start(name, url, routeKey, open);
     }
+
+    private bool IsOverdue(string url, string routeKey) =>
+        !_proven.ContainsKey((url, routeKey)) && _pendingSince.TryGetValue((url, routeKey), out var since)
+        && Stopwatch.GetElapsedTime(since) > UnprovenWait;
 
     private bool IsSkipped(string url, string routeKey, DateTime now, out bool timedOut)
     {
@@ -221,6 +249,7 @@ public sealed class TunnelNameResolver : IDisposable
         IPAddress? addr = null;
         var answered = false;
         var started = Stopwatch.GetTimestamp();
+        _pendingSince.TryAdd((url, routeKey), started);
         await Task.Yield();   // run the lookup apart from the caller that started it
         // A kept connection may have died with its tunnel session: one more try (the pool opens a new one).
         for (var attempt = 0; attempt < 2 && !answered && !cts.IsCancellationRequested; attempt++)
@@ -244,19 +273,44 @@ public sealed class TunnelNameResolver : IDisposable
         // other lookups on it (HTTP/2) end by themselves instead of being cancelled (#368).
         if (timedOut) RetireClient(url, routeKey);
         _inFlight.TryRemove((url, name, routeKey), out _);
+        _pendingSince.TryRemove((url, routeKey), out _);
+        if (answered)
+        {
+            _proven[(url, routeKey)] = true;
+            _failedUntil.TryRemove((url, routeKey), out _);   // working again: the next failure starts short
+        }
         try
         {
             if (answered) Resolved?.Invoke(name, url, addr);
             else if (!_disposed)   // closing down: the tunnels went first, nothing failed
             {
                 var now = DateTime.UtcNow;
-                var already = IsSkipped(url, routeKey, now, out _);
-                _failedUntil[(url, routeKey)] = (now + FailedSkipTime, timedOut);
-                if (!already) Failed?.Invoke(url, routeKey, error ?? "failed");
+                _proven.TryRemove((url, routeKey), out _);
+                var skip = TimeSpan.Zero;
+                var report = false;
+                _failedUntil.AddOrUpdate((url, routeKey),
+                    _ => { report = true; skip = FailedSkipTime; return (now + skip, timedOut, 1); },
+                    (_, f) =>
+                    {
+                        // Lookups that were running together fail together: one more failure only once the skip ended.
+                        if (f.Until > now) { report = false; skip = f.Until - now; return f; }
+                        report = true;
+                        skip = SkipFor(f.Count + 1);
+                        return (now + skip, timedOut, f.Count + 1);
+                    });
+                if (report) Failed?.Invoke(url, routeKey, error ?? "failed", skip);
             }
         }
         catch { /* logging only */ }
         return new(answered, addr, timedOut);
+    }
+
+    /// <summary>The skip after <paramref name="failures"/> failures in a row: 1, 4, 16, 64 … times the first, at most the max.</summary>
+    private TimeSpan SkipFor(int failures)
+    {
+        var factor = Math.Pow(4, Math.Min(failures - 1, 20));
+        var ticks = Math.Min(FailedSkipTime.Ticks * factor, FailedSkipMax.Ticks);
+        return TimeSpan.FromTicks((long)Math.Max(ticks, FailedSkipTime.Ticks));
     }
 
     private static string Describe(Exception ex)
@@ -394,6 +448,8 @@ public sealed class TunnelNameResolver : IDisposable
         foreach (var key in _clients.Keys)
             if (_clients.TryRemove(key, out var client)) client.Dispose();
         _failedUntil.Clear();
+        _proven.Clear();
+        _pendingSince.Clear();
     }
 
     public void Dispose()

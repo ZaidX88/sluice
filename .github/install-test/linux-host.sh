@@ -46,7 +46,10 @@ check "curl https://example.com through the tunnel (http $CODE)" "[[ '$CODE' =~ 
 wait $CLI; RC=$?
 check "the CLI stops cleanly (exit code $RC)" "[ $RC -eq 0 ]"
 kill $SOCKS 2>/dev/null; sleep 1
-check "the tunnel got curl's connection by name (SOCKS CONNECT example.com:443)" "grep -q 'SOCKS CONNECT example.com:443' '$OUT/socks.log'"
+# Public DNS (#363): Sluice looks example.com up through the tunnel and gives the tunnel the address it got; by name
+# only when that lookup fails.
+ADDR=$(sed -n 's/.*example\.com resolved by .* to \([0-9a-fA-F.:]*\).*/\1/p' "$OUT/cli.log" | head -1)
+check "the tunnel got curl's connection (SOCKS CONNECT ${ADDR:-example.com}:443)" "grep -qF 'SOCKS CONNECT ${ADDR:-example.com}:443' '$OUT/socks.log'"
 check "the nftables table is gone after stop" "! sudo nft list table inet sluice"
 CODE=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' https://example.com/ 2>&1)
 check "after capture, curl works directly (http $CODE)" "[[ '$CODE' =~ ^[23][0-9][0-9]$ ]]"

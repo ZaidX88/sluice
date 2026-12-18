@@ -63,13 +63,120 @@ public class TunnelNameResolverTests
         await using var doh = new DohTestServer { Delay = TimeSpan.FromSeconds(10), ["public.example"] = IPAddress.Loopback };
         using var r = new TunnelNameResolver { CertificateCheck = TrustAll, Timeout = TimeSpan.FromMilliseconds(500) };
         string? failure = null;
-        r.Failed += (_, _, e) => failure = e;
+        r.Failed += (_, _, e, _) => failure = e;
 
         Assert.Null(await r.ResolveAsync("public.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
         Assert.Contains("no answer", failure);
         var queries = doh.Queries;
         Assert.Null(await r.ResolveAsync("other.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
         Assert.Equal(queries, doh.Queries);   // skipped, not asked again
+    }
+
+    // A server the tunnel's server can't reach keeps failing: each failure in a row skips it longer, so names stop
+    // waiting for it; one answer through the route starts again from the short skip.
+    [Fact]
+    public async Task Repeated_failures_skip_longer_and_an_answer_resets()
+    {
+        await using var doh = new DohTestServer { ["good.example"] = IPAddress.Parse("203.0.113.7") };
+        doh.Delays["bad.example"] = TimeSpan.FromSeconds(10);
+        using var r = new TunnelNameResolver
+        {
+            CertificateCheck = TrustAll, Timeout = TimeSpan.FromMilliseconds(300),
+            FailedSkipTime = TimeSpan.FromMilliseconds(200), FailedSkipMax = TimeSpan.FromSeconds(5),
+        };
+        var skips = new List<TimeSpan>();
+        r.Failed += (_, _, _, skip) => { lock (skips) skips.Add(skip); };
+        Task<IPAddress?> Ask(string name) => r.ResolveAsync(name, doh.Url, "route", ToServer(doh), CancellationToken.None);
+
+        Assert.Null(await Ask("bad.example"));                       // failure 1: skipped 200 ms
+        await Task.Delay(300);
+        Assert.Null(await Ask("bad.example"));                       // asked again in the background ...
+        await Task.Delay(500);                                       // ... failure 2: skipped 800 ms
+        var queries = doh.Queries;
+        await Task.Delay(300);
+        Assert.Null(await Ask("good.example"));                      // still skipped: not asked
+        Assert.Equal(queries, doh.Queries);
+        await Task.Delay(700);
+        // Failed and not answered since: asked again in the background, the name goes as is meanwhile.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(await Ask("good.example"));
+        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(200), $"took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        IPAddress? again = null;
+        for (var i = 0; i < 50 && again is null; i++) { await Task.Delay(50); again = await Ask("good.example"); }
+        Assert.Equal(IPAddress.Parse("203.0.113.7"), again);       // answered: kept, and the server is proven again
+        Assert.Null(await Ask("bad.example"));                       // a new failure starts short again
+
+        lock (skips)
+            Assert.Equal([200, 800, 200], skips.Select(s => (int)Math.Round(s.TotalMilliseconds)));
+    }
+
+    [Fact]
+    public void Skip_grows_to_the_maximum()
+    {
+        using var r = new TunnelNameResolver();
+        // 15 s, 1 min, 4 min, 16 min, then the 30 min cap
+        var m = typeof(TunnelNameResolver).GetMethod("SkipFor", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var skips = Enumerable.Range(1, 7).Select(n => ((TimeSpan)m.Invoke(r, [n])!).TotalMinutes).ToArray();
+        Assert.Equal([0.25, 1, 4, 16, 30, 30, 30], skips);
+    }
+
+    // While a server that never answered through this route is overdue, other names don't wait for it.
+    [Fact]
+    public async Task Overdue_unproven_server_is_not_waited_for()
+    {
+        await using var doh = new DohTestServer { Delay = TimeSpan.FromSeconds(10) };
+        using var r = new TunnelNameResolver
+        {
+            CertificateCheck = TrustAll, Timeout = TimeSpan.FromSeconds(5), UnprovenWait = TimeSpan.FromMilliseconds(300),
+        };
+        _ = r.ResolveAsync("a.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+        await Task.Delay(600);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(await r.ResolveAsync("b.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(250), $"took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal(1, doh.Queries);   // b.example wasn't sent to it
+    }
+
+    // ... but the next server still is, when it answers through this route.
+    [Fact]
+    public async Task Overdue_unproven_server_passes_names_to_the_next()
+    {
+        await using var silent = new DohTestServer { Delay = TimeSpan.FromSeconds(10) };
+        await using var working = new DohTestServer { ["b.example"] = IPAddress.Parse("203.0.113.9") };
+        using var r = new TunnelNameResolver
+        {
+            CertificateCheck = TrustAll, Timeout = TimeSpan.FromSeconds(5), UnprovenWait = TimeSpan.FromMilliseconds(300),
+            RaceFallback = TimeSpan.FromMilliseconds(100), RaceMin = TimeSpan.FromMilliseconds(50),
+        };
+        // The first lookup races the silent server with the working one, which answers ("not found").
+        Assert.Null(await r.ResolveAsync("a.example", TwoServers, "route", ToEither(silent, working), CancellationToken.None));
+        await Task.Delay(400);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(IPAddress.Parse("203.0.113.9"),
+            await r.ResolveAsync("b.example", TwoServers, "route", ToEither(silent, working), CancellationToken.None));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal(1, silent.Queries);
+    }
+
+    // A server that has answered through the route is still waited for when it is slow for a moment (#368).
+    [Fact]
+    public async Task Proven_server_is_still_asked_while_slow()
+    {
+        await using var doh = new DohTestServer { ["n1.example"] = IPAddress.Parse("203.0.113.1"), ["n2.example"] = IPAddress.Parse("203.0.113.2"),
+            ["slow.example"] = IPAddress.Parse("203.0.113.3") };
+        doh.Delays["slow.example"] = TimeSpan.FromSeconds(1.5);
+        using var r = new TunnelNameResolver
+        {
+            CertificateCheck = TrustAll, Timeout = TimeSpan.FromSeconds(5), UnprovenWait = TimeSpan.FromMilliseconds(300),
+        };
+        Assert.Equal(IPAddress.Parse("203.0.113.1"), await r.ResolveAsync("n1.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        var slow = r.ResolveAsync("slow.example", doh.Url, "route", ToServer(doh), CancellationToken.None);
+        await Task.Delay(600);
+
+        Assert.Equal(IPAddress.Parse("203.0.113.2"), await r.ResolveAsync("n2.example", doh.Url, "route", ToServer(doh), CancellationToken.None));
+        Assert.Equal(IPAddress.Parse("203.0.113.3"), await slow);
     }
 
     [Fact]

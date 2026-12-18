@@ -179,7 +179,13 @@ server isn't asked; names only the tunnel server's network knows keep working). 
 reply, a refused connection; one retry on a fresh connection) passes the name to the next; one that doesn't answer
 within 10 s ends the lookup (the route is slow, so the next server would be too, #368) and its connection is retired
 for new lookups but closed only later, so the other lookups on it aren't cancelled. A failed server is skipped for
-that route for 15 s, logged at Normal once; when none answers, the name is sent. A server slower than it usually is
+that route for 15 s, four times longer for each failure in a row (1 min, 4 min, 16 min, at most 30 min; a route
+whose server can't reach it at all stops costing anything), back to 15 s after one answer there; logged at Normal
+once per failure with the skip. A server that hasn't answered through a route yet and has a lookup there running
+over 2 s (`UnprovenWait`) isn't asked for other names meanwhile: they go to the next server, or by name, at once
+(before the 10 s timeout shows it can't be reached). Once its skip ends, a server that failed through a route and
+hasn't answered there since is asked again in the background: the name goes on at once (by name, or to the next
+server), and only after an answer do names wait for it again. When none answers, the name is sent. A server slower than it usually is
 through that route (the 95th percentile of the route's last 20 answers; 1 s until there are 5, between 0.3 and 1.5 s,
 so before the 2 s wait below ends) gets the next server asked too, and the first answer is used (#371; once per
 lookup; logged at Verbose as "slower than usual"); every server's kept answer is checked before asking any, so the

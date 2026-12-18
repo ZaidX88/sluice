@@ -107,7 +107,8 @@ Check 'screenshots written' ($png.Count -gt 0) "($($png.Count) PNG files)"
 
 # ------------------------------------------------------------------ capture
 # curl's connections, captured by WinDivert, go to the relay (allowed in by the "Sluice CLI" firewall rule) and through
-# the SOCKS5 test tunnel by name (Sluice answers DNS with a fake address and gives the tunnel the name).
+# the SOCKS5 test tunnel (Sluice answers DNS with a fake address, looks the name up with public DNS through the tunnel
+# and gives the tunnel the address).
 Step 'Capture: curl through the SOCKS5 test tunnel'
 $socksLog = Join-Path $Out 'socks.log'
 $socks = Start-Process python -ArgumentList '-u', (Join-Path $PSScriptRoot '..\..\scripts\linux\test-socks5.py'), '1080' `
@@ -130,8 +131,13 @@ if (-not $cli.WaitForExit(60000)) { $cli.Kill(); Check 'the CLI stops after --du
 else { Check 'the CLI stops cleanly (exit code 0)' ($cli.ExitCode -eq 0) "(exit code $($cli.ExitCode))" }
 Stop-Process -Id $socks.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 1
-Check 'the tunnel got curl''s connection by name (SOCKS CONNECT example.com:443)' (
-    (Get-Content $socksLog -Raw -ErrorAction SilentlyContinue) -match 'SOCKS CONNECT example\.com:443')
+# Public DNS (#363): Sluice looks example.com up through the tunnel and gives the tunnel the address it got; by name
+# only when that lookup fails.
+$target = 'example.com'
+$m = [regex]::Match((Get-Content $cliLog -Raw -ErrorAction SilentlyContinue), 'example\.com resolved by .* to ([0-9a-fA-F.:]+)')
+if ($m.Success) { $target = $m.Groups[1].Value }
+Check "the tunnel got curl's connection (SOCKS CONNECT ${target}:443)" (
+    (Get-Content $socksLog -Raw -ErrorAction SilentlyContinue).Contains("SOCKS CONNECT ${target}:443"))
 $after = & curl.exe -sS -m 20 -o NUL -w '%{http_code}' https://example.com/
 Check 'after capture, curl works directly' ($after -match '^[23]\d\d$') "(http $after)"
 

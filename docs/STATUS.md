@@ -24,7 +24,7 @@ Sluice captures other applications' connections and routes each one by rules: **
 | Tunnel lifecycle: on/off, idle stop, health checks, retries, restart on network change, notifications | ✅ | ✅ |
 | Desktop app (Avalonia, light/dark, tray) | ✅ | ✅ (tray needs a StatusNotifier host; without one, closing the window quits) |
 | Command line (`Sluice.Cli`) | ✅ | ✅ |
-| Release package | ✅ installer `Sluice-Setup-<version>-x64.exe`, self-contained ([windows/INSTALL.md](windows/INSTALL.md)); not code-signed in 1.0.0 (#65, planned for 1.0.1) | ✅ `.deb` for Ubuntu 24.04+ (`sudo apt install ./…deb`), and for Debian, older Ubuntu and other distributions an app-only tar.gz + `install.sh` ([linux/INSTALL.md](linux/INSTALL.md)) |
+| Release package | ✅ installer `Sluice-Setup-<version>-x64.exe`, self-contained ([windows/INSTALL.md](windows/INSTALL.md)); not code-signed yet (#65) | ✅ `.deb` for Ubuntu 24.04+ (`sudo apt install ./…deb`), and for Debian, older Ubuntu and other distributions an app-only tar.gz + `install.sh` ([linux/INSTALL.md](linux/INSTALL.md)) |
 
 **Not supported, by design:** Xray-only features that sing-box doesn't implement, namely the `xhttp` transport and
 VLESS post-quantum encryption (`mlkem768x25519plus`). Sluice shows a clear error for such links.

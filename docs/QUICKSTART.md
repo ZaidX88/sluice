@@ -4,7 +4,7 @@ Five minutes from install to your first app going through a tunnel. Works the sa
 
 ## 1. Install
 
-- **Windows:** run `Sluice-Setup-<version>-x64.exe` (it includes everything Sluice needs). Version 1.0.0 isn't
+- **Windows:** run `Sluice-Setup-<version>-x64.exe` (it includes everything Sluice needs). The installer isn't
   code-signed yet, so SmartScreen may warn: **More info → Run anyway**. See [windows/INSTALL.md](windows/INSTALL.md).
 - **Linux, Ubuntu 24.04 or later:** `sudo apt install ./sluice_<version>_amd64.deb` (with the `./`).
 - **Linux, Debian, older Ubuntu and other distributions:** unpack `sluice-<version>-linux-x64.tar.gz` and run

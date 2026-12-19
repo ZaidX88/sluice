@@ -53,7 +53,7 @@ Windows and Linux, and how every part works: [docs/ARCHITECTURE.md](docs/ARCHITE
   `sudo apt install ./sluice_<version>_amd64.deb`; on Debian, older Ubuntu and other distributions the tar.gz, whose
   `sudo ./install.sh` adds .NET, nftables and the rest. Build from source with [docs/linux/BUILD.md](docs/linux/BUILD.md).
 - **Windows:** install a release with [docs/windows/INSTALL.md](docs/windows/INSTALL.md) (`Sluice-Setup-<version>-x64.exe`,
-  .NET included; 1.0.0 isn't code-signed yet, so SmartScreen may warn). Build from source with
+  .NET included; the installer isn't code-signed yet, so SmartScreen may warn). Build from source with
   [docs/windows/BUILD.md](docs/windows/BUILD.md).
 
 ## Building

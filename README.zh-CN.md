@@ -62,7 +62,7 @@ Sluice 接管其他应用的连接，并按应用、主机和端口决定每个�
 | 其他 Linux，x86-64（Debian、Ubuntu 22.04 及更早、Fedora、Arch 等） | `sluice-<版本>-linux-x64.tar.gz` | [docs/linux/INSTALL.md](docs/linux/INSTALL.md) |
 
 在 Ubuntu 上请用 `sudo apt install ./sluice_<版本>_amd64.deb` 安装（注意 `./`，不要用 `dpkg -i`），这样 apt 会一并安装
-.NET 运行时。tar.gz 中的 `sudo ./install.sh` 会安装 .NET、nftables 等依赖。1.0.0 的 Windows 安装包尚未签名，SmartScreen
+.NET 运行时。tar.gz 中的 `sudo ./install.sh` 会安装 .NET、nftables 等依赖。Windows 安装包尚未签名，SmartScreen
 可能会提示警告。每个文件旁都有 `.sha256`，可用于校验下载。
 
 ## 快速上手

@@ -12,6 +12,19 @@ are **Unreleased** together with the coming version's section, with the install 
 
 ## [Unreleased]
 
+<!-- Add a line under one of these headings; create the heading if it isn't here yet:
+### Added
+### Changed
+### Fixed
+### Removed
+### Security
+-->
+
+## [1.1.0] - 2026-12-19
+
+Public DNS through the tunnel, several SSH sessions per tunnel, faster name lookups and tunnels on slow and weak
+links, and the fixes since 1.0.0.
+
 ### Added
 
 - Names of sites you open through a tunnel are now looked up with public DNS (Cloudflare, then Google if Cloudflare
@@ -61,13 +74,21 @@ are **Unreleased** together with the coming version's section, with the install 
   through, lets open connections finish when it does, reuses the server's last known address when the name lookup
   fails, and keeps retrying instead of giving up (it still stops when the server refuses the login) (#362).
 
-<!-- Add a line under one of these headings; create the heading if it isn't here yet:
-### Added
-### Changed
-### Fixed
-### Removed
-### Security
--->
+### Known limitations
+
+- **UDP needs a tunnel that carries it:** SOCKS5 and the sing-box protocols do; SSH, SOCKS4 and HTTP(S) tunnels
+  don't, so apps' UDP through them is blocked and falls back to TCP where it can. On Linux, UDP through tunnels also
+  needs the kernel's tproxy support (#60).
+- **x86-64 only**, on both Windows and Linux.
+- **Not supported:** Xray-only features that sing-box doesn't implement, namely the `xhttp` transport and VLESS
+  post-quantum encryption (`mlkem768x25519plus`). Sluice shows an error for such links.
+- **Linux tray:** needs a StatusNotifier host (on GNOME, the AppIndicator extension). Without one, closing the window
+  quits Sluice instead of hiding it (#45).
+- **Linux capture rights belong to the launcher:** start Sluice as `sluice`, `sluice-cli` or from the menu. Started
+  directly as `Sluice.Desktop`, it can't capture.
+- **Linux file dialogs:** with capture rights, Sluice uses Avalonia's own file dialog instead of the desktop's (#126).
+- **Windows:** capture needs Sluice to run as administrator. The installer isn't signed yet, so SmartScreen may warn
+  when you run it (#65).
 
 ## [1.0.0] - 2026-12-03
 

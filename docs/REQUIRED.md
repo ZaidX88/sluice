@@ -42,7 +42,7 @@ self-contained with WinDivert and sing-box, and `packaging/windows/Sluice.iss` b
 `Sluice-Setup-<version>-x64.exe`, which adds the Start Menu shortcut and the firewall rules. Guide:
 [windows/INSTALL.md](windows/INSTALL.md). Remaining:
 
-- **Code signing** (#65, SignPath Foundation, for 1.0.1): v1.0.0 ships unsigned, so SmartScreen warns on first run
+- **Code signing** (#65, SignPath Foundation): releases so far (1.0.0, 1.1.0) ship unsigned, so SmartScreen warns on first run
   ([windows/INSTALL.md → Install](windows/INSTALL.md#3-install)); signing also reduces antivirus complaints about the
   WinDivert driver.
 - **A WiX MSI** after 1.0 (#186).
